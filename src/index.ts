@@ -1,0 +1,627 @@
+/**
+ * In-app support and engagement for React Native and Expo subscription apps: a thin wrapper around the native Snag
+ * iOS and Android SDKs, so the messenger, help center, cancel flow and in-app messages are the native screens.
+ *
+ * ```ts
+ * import Snag from '@snag/react-native';
+ *
+ * await Snag.configure('pk_live_…');
+ * await Snag.identify(user.id, { userHash: user.snagHash, traits: { email: user.email } });
+ * Snag.track('session_completed', { minutes: 10 });
+ * Snag.presentMessenger();
+ * ```
+ */
+import { useEffect, useState } from 'react';
+
+import Native, { type NativeTheme, type NativeTraits } from './SnagNativeModule';
+import type {
+  SnagAttributionProvider,
+  SnagCancelFlowResult,
+  SnagError,
+  SnagJSONValue,
+  SnagNotification,
+  SnagOfferPurchase,
+  SnagOptions,
+  SnagPaywallOutcome,
+  SnagReferralClaimResult,
+  SnagReferralClaimSource,
+  SnagReferralInfo,
+  SnagReferralReward,
+  SnagSubscription,
+  SnagTheme,
+  SnagTraits,
+  SnagUser,
+} from './types';
+
+export * from './types';
+
+type DeepLinkHandler = (url: string) => void;
+type PaywallHandler = (placement: string | null) => void;
+type NotificationHandler = (notification: SnagNotification) => void;
+type PurchaseHandler = (purchase: SnagOfferPurchase) => Promise<boolean> | boolean;
+type CustomRewardHandler = (reward: SnagReferralReward) => Promise<boolean> | boolean;
+
+const handlers: {
+  deepLink: DeepLinkHandler | null;
+  paywall: PaywallHandler | null;
+  notificationOpened: NotificationHandler | null;
+  purchase: PurchaseHandler | null;
+  customReward: CustomRewardHandler | null;
+} = { deepLink: null, paywall: null, notificationOpened: null, purchase: null, customReward: null };
+
+let handlerListenersSetUp = false;
+
+/** Native events that call the handlers are subscribed once, the first time they're needed. */
+function ensureHandlerListeners() {
+  if (handlerListenersSetUp) return;
+  handlerListenersSetUp = true;
+  Native.addListener('onDeepLink', ({ url }) => handlers.deepLink?.(url));
+  Native.addListener('onPaywallRequested', ({ placement }) => handlers.paywall?.(placement ?? null));
+  Native.addListener('onNotificationOpened', (n) => handlers.notificationOpened?.(n));
+  Native.addListener('onPurchaseRequested', ({ requestId, purchase }) => {
+    void runPurchase(requestId, purchase);
+  });
+  Native.addListener('onCustomRewardRequested', ({ reward }) => {
+    void runCustomRewardFromSheet(reward);
+  });
+}
+
+async function runPurchase(requestId: string, purchase: SnagOfferPurchase) {
+  const handler = handlers.purchase;
+  if (!handler) {
+    Native.resolvePurchase(requestId, false, null);
+    return;
+  }
+  try {
+    Native.resolvePurchase(requestId, (await handler(purchase)) === true, null);
+  } catch (e) {
+    Native.resolvePurchase(requestId, false, e instanceof Error ? e.message : String(e));
+  }
+}
+
+/**
+ * Redeem on a custom reward in the native referral sheet. The native SDK needed an answer at once and got "not
+ * granted"; this runs the JS handler and, if it grants the reward, redeems it again so Snag reports it redeemed.
+ */
+async function runCustomRewardFromSheet(reward: SnagReferralReward) {
+  const handler = handlers.customReward;
+  if (!handler) return;
+  try {
+    if ((await handler(reward)) === true) await Native.redeemReferralReward(reward, true);
+  } catch (e) {
+    log(e);
+  }
+}
+
+function snagError(code: string, message: string): SnagError {
+  return Object.assign(new Error(message), { code });
+}
+
+/** A reward object as is, or the reward with this id from `info()`. */
+async function referralReward(rewardOrId: SnagReferralReward | string): Promise<SnagReferralReward> {
+  if (typeof rewardOrId !== 'string') return rewardOrId;
+  const reward = (await Native.referralInfo()).rewards.find((r) => r.id === rewardOrId);
+  if (!reward) throw snagError('unknown_reward', `Snag: no referral reward '${rewardOrId}' for this user`);
+  return reward;
+}
+
+const referralClaimSources: readonly SnagReferralClaimSource[] = ['manual', 'link', 'install_referrer'];
+
+function syncHandlers() {
+  ensureHandlerListeners();
+  try {
+    Native.setHandlers(
+      handlers.deepLink != null,
+      handlers.paywall != null,
+      handlers.notificationOpened != null,
+      handlers.purchase != null,
+      handlers.customReward != null,
+    );
+  } catch (e) {
+    log(e);
+  }
+}
+
+function log(e: unknown) {
+  console.warn('[Snag]', e instanceof Error ? e.message : e);
+}
+
+/** Fire-and-forget: errors are logged, never thrown. */
+function quiet(f: () => Promise<unknown> | unknown) {
+  try {
+    const r = f();
+    if (r instanceof Promise) r.catch(log);
+  } catch (e) {
+    log(e);
+  }
+}
+
+function nativeTraits(t: SnagTraits): NativeTraits {
+  return {
+    email: t.email ?? null,
+    name: t.name ?? null,
+    phone: t.phone ?? null,
+    avatarUrl: t.avatarUrl ?? null,
+    attributes: t.attributes ?? null,
+  };
+}
+
+const attributionProviders: readonly SnagAttributionProvider[] = ['appsflyer', 'adjust', 'branch', 'custom'];
+
+/**
+ * Makes an attribution payload JSON-safe for the bridge: dates become ISO strings, `undefined` keys are dropped
+ * (`null` in arrays), non-finite numbers become null, and anything else that isn't JSON (functions, class
+ * instances) becomes a string.
+ */
+function jsonSafe(v: unknown, depth = 0): SnagJSONValue {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'string' || typeof v === 'boolean') return v;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'bigint') return v.toString();
+  if (v instanceof Date) return isNaN(v.getTime()) ? null : v.toISOString();
+  if (depth > 20) return String(v);
+  if (Array.isArray(v)) return v.map((x) => jsonSafe(x, depth + 1));
+  const proto = typeof v === 'object' ? Object.getPrototypeOf(v) : undefined;
+  if (proto === Object.prototype || proto === null) {
+    const out: { [key: string]: SnagJSONValue } = {};
+    for (const [k, x] of Object.entries(v as object)) if (x !== undefined) out[k] = jsonSafe(x, depth + 1);
+    return out;
+  }
+  return String(v);
+}
+
+/** `#RRGGBB` or `#AARRGGBB` → ARGB as an unsigned 32-bit integer. */
+export function parseColor(hex: string): number {
+  const m = /^#?([0-9a-f]{6}|[0-9a-f]{8})$/i.exec(hex.trim());
+  if (!m) throw new TypeError(`Snag: '${hex}' isn't a color. Use #RRGGBB or #AARRGGBB.`);
+  const digits = m[1].length === 6 ? `ff${m[1]}` : m[1];
+  return parseInt(digits, 16);
+}
+
+function nativeTheme(t: SnagTheme): NativeTheme {
+  return {
+    primary: t.primary != null ? parseColor(t.primary) : null,
+    onPrimary: parseColor(t.onPrimary ?? '#FFFFFF'),
+    cornerRadius: t.cornerRadius ?? 18,
+    colorScheme: t.colorScheme ?? null,
+  };
+}
+
+/** True if a push payload (FCM `data`, or APNs `userInfo`) is Snag's. */
+function isSnagNotification(data: Record<string, unknown> | null | undefined): boolean {
+  return data != null && Object.prototype.hasOwnProperty.call(data, 'snag');
+}
+
+/**
+ * Referrals: the user's invite link, invite codes and rewards (dashboard: Acquire → Referrals). Reached through
+ * `Snag.referrals`.
+ *
+ * ```ts
+ * Linking.addEventListener('url', ({ url }) => Snag.referrals.handle(url));
+ * <Button title="Invite friends" onPress={() => Snag.referrals.presentSheet()} />
+ * ```
+ */
+const referrals = {
+  /** The user's link, counts and rewards. Snag creates the user's code the first time this is called. */
+  info(): Promise<SnagReferralInfo> {
+    return Native.referralInfo();
+  },
+
+  /**
+   * Claims an invite code for the current user (trimmed and uppercased natively). A result with a reward shows
+   * nothing by itself: pass `result.reward` to {@link redeem}. A rejected code resolves with `status: 'rejected'`
+   * and a `rejectReason`; network and API errors reject.
+   */
+  claim(code: string, source: SnagReferralClaimSource = 'manual'): Promise<SnagReferralClaimResult> {
+    if (!referralClaimSources.includes(source)) {
+      return Promise.reject(
+        new TypeError(`Snag.referrals.claim: unknown source '${String(source)}'. Use ${referralClaimSources.join(', ')}.`),
+      );
+    }
+    return Native.claimReferral(code, source);
+  },
+
+  /**
+   * Call with every URL that opens your app (`Linking.getInitialURL()` and `Linking.addEventListener('url')`).
+   * Returns true, synchronously, when `url` is a Snag referral link — `https://snag.cx/r/{code}`, any URL with a
+   * `snag_ref={code}` query item, `snag://referrals?code={code}` — and then claims the code in the background
+   * (failures are logged, not thrown); `snag://referrals` opens the referral sheet. Returns false for other URLs.
+   */
+  handle(url: string): boolean {
+    try {
+      return Native.handleReferralUrl(url);
+    } catch (e) {
+      log(e);
+      return false;
+    }
+  },
+
+  /** Opens the system share sheet with the user's share text (or link). Logs and does nothing when the program is off. */
+  share(): void {
+    quiet(() => Native.shareReferral());
+  },
+
+  /**
+   * Hands a reward over and reports it redeemed: `offer_code` opens the store's redeem page with the code filled in;
+   * `offer` buys the offer (as `redeemOffer`, including your purchase handler); `custom` calls your
+   * `setCustomRewardHandler` handler. Takes a reward from `info()` / `claim()` or its id. Resolves true when it was
+   * handed over; false when it isn't redeemable yet (`waiting_for_code`) or the user cancelled. Rejects when the
+   * offer purchase fails, the id is unknown (`unknown_reward`), or the custom handler throws.
+   */
+  async redeem(rewardOrId: SnagReferralReward | string): Promise<boolean> {
+    const reward = await referralReward(rewardOrId);
+    if (reward.kind !== 'custom') return Native.redeemReferralReward(reward, false);
+    if (reward.status !== 'ready' && reward.status !== 'delivered') return false;
+    const handler = handlers.customReward;
+    if (!handler) {
+      log('A custom referral reward needs Snag.referrals.setCustomRewardHandler');
+      return false;
+    }
+    if ((await handler(reward)) !== true) return false;
+    return Native.redeemReferralReward(reward, true);
+  },
+
+  /** Reports that the user saw a reward (`ready` → `delivered`). The native sheet does this itself. Never throws. */
+  markShown(rewardOrId: SnagReferralReward | string): void {
+    quiet(async () => Native.markReferralRewardShown(await referralReward(rewardOrId)));
+  },
+
+  /**
+   * The native referral screen: the user's link and code with Share and Copy, both rewards, invite counts, a "Have an
+   * invite code?" field and the rewards with a Redeem button each.
+   */
+  presentSheet(): void {
+    quiet(() => Native.presentReferralSheet());
+  },
+
+  /**
+   * Grants `custom` rewards (the value you set in the dashboard is in `reward.value`). Return (or resolve) true when
+   * granted; Snag then reports the reward redeemed. Called by `redeem()` and by Redeem in the native sheet. From the
+   * sheet, the reward is reported once your handler resolves true, but the open sheet still shows Redeem until it
+   * reloads; throwing there counts as not granted.
+   */
+  setCustomRewardHandler(handler: CustomRewardHandler | null): void {
+    handlers.customReward = handler;
+    syncHandlers();
+  },
+};
+
+/**
+ * Every method is on this object. Calls that talk to Snag's servers return a Promise that rejects with a
+ * {@link SnagError} when they fail; fire-and-forget calls (`track`, `presentMessenger`, …) never throw.
+ */
+const Snag = {
+  // --- setup --------------------------------------------------------------------------------------------------
+
+  /**
+   * Starts the SDK and opens a session for the current (anonymous or remembered) user. Call once, early, with
+   * your public SDK key (Settings → SDK keys). Never ship a secret key (`sk_…`).
+   */
+  async configure(appKey: string, options: SnagOptions = {}): Promise<void> {
+    if (!appKey.startsWith('pk_')) {
+      const shown = appKey.length > 6 ? `${appKey.slice(0, 6)}…` : appKey;
+      throw new TypeError(
+        `Snag.configure needs a public SDK key (pk_…), got '${shown}'. Never ship a secret key (sk_…) in an app.`,
+      );
+    }
+    ensureHandlerListeners();
+    await Native.configure(appKey, {
+      apiUrl: options.apiUrl ?? 'https://api.snag.cx',
+      flushIntervalSeconds: options.flushIntervalSeconds ?? 15,
+      flushAt: options.flushAt ?? 20,
+      maxQueuedEvents: options.maxQueuedEvents ?? 1000,
+      logLevel: options.logLevel ?? 'warning',
+      observePurchases: options.observePurchases ?? true,
+      collectAppleAdsAttribution: options.collectAppleAdsAttribution ?? true,
+      apnsSandbox: options.apnsSandbox ?? null,
+      autoCapture: options.autoCapture ?? true,
+    });
+    syncHandlers();
+  },
+
+  isConfigured(): boolean {
+    return Native.isConfigured();
+  },
+
+  /** Version of the native SDK this app runs (iOS or Android). */
+  nativeSdkVersion(): string {
+    return Native.nativeSdkVersion();
+  },
+
+  // --- identity -----------------------------------------------------------------------------------------------
+
+  /** Links this device to your user. `userHash` is HMAC-SHA256(identity secret, userId), computed on your server. */
+  identify(userId: string, opts: { userHash?: string; traits?: SnagTraits } = {}): Promise<SnagUser> {
+    return Native.identify(userId, opts.userHash ?? null, opts.traits ? nativeTraits(opts.traits) : null);
+  },
+
+  setTraits(traits: SnagTraits): Promise<SnagUser> {
+    return Native.setTraits(nativeTraits(traits));
+  },
+
+  /** Sets custom attributes. A `null` value deletes the attribute. */
+  setAttributes(attributes: Record<string, SnagJSONValue>): Promise<SnagUser> {
+    return Native.setTraits(nativeTraits({ attributes }));
+  },
+
+  /** Signs out: flushes events, stops push for this user and starts a fresh anonymous session. */
+  logout(): Promise<void> {
+    return Native.logout();
+  },
+
+  /**
+   * Erases this user's data in Snag (GDPR), then starts a fresh anonymous session. Android only for now; on iOS
+   * this rejects with code `unsupported`.
+   */
+  deleteUser(): Promise<void> {
+    return Native.deleteUser();
+  },
+
+  currentUser(): SnagUser | null {
+    return Native.currentUser();
+  },
+
+  /** The current user's store account token (null until a session opens). See {@link SnagUser.appAccountToken}. */
+  appAccountToken(): string | null {
+    return Native.appAccountToken();
+  },
+
+  /** Called when the session's user changes (identify, logout, profile updates from the server). */
+  addUserChangeListener(listener: (user: SnagUser) => void): SnagSubscription {
+    return Native.addListener('onUserChange', listener);
+  },
+
+  // --- events -------------------------------------------------------------------------------------------------
+
+  /** Records an event for segments and workflows. Queued on disk and sent in batches. */
+  track(name: string, properties: Record<string, SnagJSONValue> = {}): void {
+    quiet(() => Native.track(name, properties));
+  },
+
+  /** Sends queued events now. */
+  flush(): Promise<void> {
+    return Native.flush();
+  },
+
+  // --- product analytics --------------------------------------------------------------------------------------
+  // Screens, onboarding and paywalls, for the dashboard's funnels, retention and paywall reports. Each call is an
+  // event with a fixed name, so it also works in segments and workflow triggers.
+
+  /** Records a screen view (`screen_viewed`). */
+  screen(name: string, properties: Record<string, SnagJSONValue> = {}): void {
+    quiet(() => Native.screen(name, properties));
+  },
+
+  /** Records reaching an onboarding step (`onboarding_step`). `index` orders the steps in reports (1 = first). */
+  onboardingStep(step: string, index: number): void {
+    quiet(() => Native.onboardingStep(step, index));
+  },
+
+  /** Records finishing onboarding (`onboarding_completed`). The funnel's "onboarding done" step. */
+  onboardingCompleted(): void {
+    quiet(() => Native.onboardingCompleted());
+  },
+
+  /** Records a paywall being shown (`paywall_viewed`). `paywall` names the design, `placement` where it was shown. */
+  paywallViewed(paywall: string, opts: { placement?: string } = {}): void {
+    quiet(() => Native.paywallViewed(paywall, opts.placement ?? null));
+  },
+
+  /**
+   * Records a paywall closing (`paywall_closed`), with the seconds since `paywallViewed` for the same paywall
+   * (measured natively).
+   */
+  paywallClosed(
+    paywall: string,
+    outcome: SnagPaywallOutcome,
+    opts: { productId?: string; placement?: string } = {},
+  ): void {
+    quiet(() => Native.paywallClosed(paywall, outcome, opts.productId ?? null, opts.placement ?? null));
+  },
+
+  /** Records a successful "Restore purchases" (`purchase_restored`). Purchases themselves come from the stores. */
+  purchaseRestored(opts: { productId?: string } = {}): void {
+    quiet(() => Native.purchaseRestored(opts.productId ?? null));
+  },
+
+  // --- attribution ------------------------------------------------------------------------------------------
+
+  /**
+   * Passes your attribution provider's result (AppsFlyer, Adjust, Branch, or your own `custom` keys) to Snag, so
+   * the dashboard can show which ad network and campaign brought each user. Call it from the provider's callback
+   * with the payload as is, before or after `configure` opens a session.
+   *
+   * The native SDK sends each distinct payload once per install (AppsFlyer and Adjust call back on every launch;
+   * repeats are skipped), keeps it for a later launch if the network fails, and drops payloads over 16 KB.
+   * Fire-and-forget: never throws.
+   */
+  setAttribution(data: Record<string, unknown>, provider: SnagAttributionProvider): void {
+    if (!attributionProviders.includes(provider)) {
+      log(`setAttribution: unknown provider '${String(provider)}'. Use ${attributionProviders.join(', ')}.`);
+      return;
+    }
+    if (data == null || typeof data !== 'object' || Array.isArray(data)) {
+      log('setAttribution: data must be an object (the provider\'s attribution payload).');
+      return;
+    }
+    quiet(() => Native.setAttribution(jsonSafe(data) as Record<string, SnagJSONValue>, provider));
+  },
+
+  // --- push ---------------------------------------------------------------------------------------------------
+
+  /**
+   * Android: the FCM registration token. iOS: the APNs device token as hex (what
+   * `Notifications.getDevicePushTokenAsync()` from expo-notifications returns on each platform).
+   */
+  setPushToken(token: string): void {
+    quiet(() => Native.setPushToken(token));
+  },
+
+  isSnagNotification,
+
+  /**
+   * Call when the user taps a notification. Records the open and routes it: the messenger for replies, the deep
+   * link, or your `setOnNotificationOpened` handler. Resolves false for notifications that aren't Snag's. On
+   * Android, taps on notifications Snag showed itself are handled automatically.
+   */
+  async handleNotification(data: Record<string, unknown> | null | undefined): Promise<boolean> {
+    if (!data || !isSnagNotification(data)) return false;
+    return Native.handleNotification(data);
+  },
+
+  /**
+   * Android: call for a push that arrives while the app is open (e.g. `messaging().onMessage`) to show a Snag
+   * notification; the system shows it in the background. iOS: resolves whether it's Snag's; present it from your
+   * notification handler.
+   */
+  async handleRemoteMessage(
+    data: Record<string, unknown> | null | undefined,
+    notification: { title?: string | null; body?: string | null; imageUrl?: string | null } = {},
+  ): Promise<boolean> {
+    if (!data || !isSnagNotification(data)) return false;
+    return Native.handleRemoteMessage(
+      data,
+      notification.title ?? null,
+      notification.body ?? null,
+      notification.imageUrl ?? null,
+    );
+  },
+
+  /** Route opened Snag notifications yourself. While set, Snag doesn't open the messenger or deep links for them. */
+  setOnNotificationOpened(handler: NotificationHandler | null): void {
+    handlers.notificationOpened = handler;
+    syncHandlers();
+  },
+
+  /** When true (default), tapping a reply notification opens the messenger at that conversation. */
+  setOpensMessengerForReplies(value: boolean): void {
+    Native.setOpensMessengerForReplies(value);
+  },
+
+  // --- messenger ----------------------------------------------------------------------------------------------
+
+  unreadCount(): number {
+    return Native.unreadCount();
+  },
+
+  /** Called with the unread message count whenever it changes. See also {@link useSnagUnreadCount}. */
+  addUnreadCountListener(listener: (count: number) => void): SnagSubscription {
+    return Native.addListener('onUnreadCountChange', ({ count }) => listener(count));
+  },
+
+  /** Messenger appearance; overrides the colors set in the dashboard. */
+  setTheme(theme: SnagTheme): void {
+    Native.setTheme(nativeTheme(theme));
+  },
+
+  presentMessenger(opts: { conversationId?: string; startNewConversation?: boolean } = {}): void {
+    quiet(() => Native.presentMessenger(opts.conversationId ?? null, opts.startNewConversation ?? false));
+  },
+
+  presentHelpCenter(): void {
+    quiet(() => Native.presentHelpCenter());
+  },
+
+  presentArticle(id: string): void {
+    quiet(() => Native.presentArticle(id));
+  },
+
+  // --- in-app messages ----------------------------------------------------------------------------------------
+
+  /** Hold in-app messages (e.g. during onboarding or checkout). Waiting messages show once you resume. */
+  setInAppMessagesPaused(paused: boolean): Promise<void> {
+    return Native.setInAppMessagesPaused(paused);
+  },
+
+  /** Fetch in-app messages now (they're also fetched on launch, on foreground and live while the app is open). */
+  checkForInAppMessages(): void {
+    quiet(() => Native.checkForInAppMessages());
+  },
+
+  /**
+   * Handle links from in-app messages and notifications yourself (e.g. with expo-router). While set, Snag never
+   * opens links on its own.
+   */
+  setOnDeepLink(handler: DeepLinkHandler | null): void {
+    handlers.deepLink = handler;
+    syncHandlers();
+  },
+
+  /** Open your paywall (Superwall, RevenueCat Paywalls, your own) for the dashboard's placement. */
+  setOnPaywallRequested(handler: PaywallHandler | null): void {
+    handlers.paywall = handler;
+    syncHandlers();
+  },
+
+  // --- retention ----------------------------------------------------------------------------------------------
+
+  /**
+   * The cancel-intent flow for your "Cancel subscription" button: survey, then offer, pause, chat or article,
+   * then the store's subscription settings.
+   */
+  presentCancelFlow(): Promise<SnagCancelFlowResult> {
+    return Native.presentCancelFlow();
+  },
+
+  /**
+   * Redeems an offer by id or key: StoreKit 2 / Google Play Billing by default, or your purchase handler. Resolves
+   * true if the user bought it, false if they cancelled.
+   */
+  redeemOffer(idOrKey: string): Promise<boolean> {
+    return Native.redeemOffer(idOrKey);
+  },
+
+  /** Reports this user's current store purchases to Snag now (already-reported ones are skipped). */
+  syncPurchases(): Promise<void> {
+    return Native.syncPurchases();
+  },
+
+  /**
+   * Buy offers through your own stack (RevenueCat, …) instead of Snag's store call. Return true when the purchase
+   * completed; throwing counts as not purchased.
+   */
+  setPurchaseHandler(handler: PurchaseHandler | null): void {
+    handlers.purchase = handler;
+    syncHandlers();
+  },
+
+  // --- referrals ----------------------------------------------------------------------------------------------
+
+  /** Invite links, invite codes and rewards. See {@link referrals}. */
+  referrals,
+};
+
+export default Snag;
+export { Snag };
+
+// --- hooks ----------------------------------------------------------------------------------------------------
+
+/** The unread message count, kept up to date. For a badge on your support button. */
+export function useSnagUnreadCount(): number {
+  const [count, setCount] = useState(() => safe(() => Native.unreadCount(), 0));
+  useEffect(() => {
+    const sub = Snag.addUnreadCountListener(setCount);
+    setCount(safe(() => Native.unreadCount(), 0));
+    return () => sub.remove();
+  }, []);
+  return count;
+}
+
+/** The current Snag user, kept up to date. Null before `configure` opens a session. */
+export function useSnagUser(): SnagUser | null {
+  const [user, setUser] = useState(() => safe(() => Native.currentUser(), null));
+  useEffect(() => {
+    const sub = Snag.addUserChangeListener(setUser);
+    setUser(safe(() => Native.currentUser(), null));
+    return () => sub.remove();
+  }, []);
+  return user;
+}
+
+function safe<T>(f: () => T, fallback: T): T {
+  try {
+    return f();
+  } catch {
+    return fallback;
+  }
+}

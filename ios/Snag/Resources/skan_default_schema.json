@@ -1,0 +1,891 @@
+{
+ "version": 1,
+ "template": "subscription",
+ "currency": "USD",
+ "fx": {},
+ "windows": [
+  {
+   "index": 0,
+   "lock_on": null,
+   "fine": [
+    {
+     "value": 0,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": 0.01
+    },
+    {
+     "value": 1,
+     "all": [
+      {
+       "event": "onboarding_completed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": 0.01
+    },
+    {
+     "value": 2,
+     "all": [
+      {
+       "event": "paywall_viewed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": 0.01
+    },
+    {
+     "value": 3,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 2
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": 0.01
+    },
+    {
+     "value": 4,
+     "all": [
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": 0.01
+    },
+    {
+     "value": 5,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": 0.01
+    },
+    {
+     "value": 6,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": 0.01
+    },
+    {
+     "value": 7,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "app_opened",
+       "min_count": 4
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": 0.01
+    },
+    {
+     "value": 8,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 0.01,
+     "revenue_max": 5.0
+    },
+    {
+     "value": 9,
+     "all": [
+      {
+       "event": "onboarding_completed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 0.01,
+     "revenue_max": 5.0
+    },
+    {
+     "value": 10,
+     "all": [
+      {
+       "event": "paywall_viewed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 0.01,
+     "revenue_max": 5.0
+    },
+    {
+     "value": 11,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 2
+      }
+     ],
+     "revenue_min": 0.01,
+     "revenue_max": 5.0
+    },
+    {
+     "value": 12,
+     "all": [
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 0.01,
+     "revenue_max": 5.0
+    },
+    {
+     "value": 13,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 0.01,
+     "revenue_max": 5.0
+    },
+    {
+     "value": 14,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 0.01,
+     "revenue_max": 5.0
+    },
+    {
+     "value": 15,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "app_opened",
+       "min_count": 4
+      }
+     ],
+     "revenue_min": 0.01,
+     "revenue_max": 5.0
+    },
+    {
+     "value": 16,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 5.0,
+     "revenue_max": 10.0
+    },
+    {
+     "value": 17,
+     "all": [
+      {
+       "event": "onboarding_completed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 5.0,
+     "revenue_max": 10.0
+    },
+    {
+     "value": 18,
+     "all": [
+      {
+       "event": "paywall_viewed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 5.0,
+     "revenue_max": 10.0
+    },
+    {
+     "value": 19,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 2
+      }
+     ],
+     "revenue_min": 5.0,
+     "revenue_max": 10.0
+    },
+    {
+     "value": 20,
+     "all": [
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 5.0,
+     "revenue_max": 10.0
+    },
+    {
+     "value": 21,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 5.0,
+     "revenue_max": 10.0
+    },
+    {
+     "value": 22,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 5.0,
+     "revenue_max": 10.0
+    },
+    {
+     "value": 23,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "app_opened",
+       "min_count": 4
+      }
+     ],
+     "revenue_min": 5.0,
+     "revenue_max": 10.0
+    },
+    {
+     "value": 24,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 10.0,
+     "revenue_max": 20.0
+    },
+    {
+     "value": 25,
+     "all": [
+      {
+       "event": "onboarding_completed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 10.0,
+     "revenue_max": 20.0
+    },
+    {
+     "value": 26,
+     "all": [
+      {
+       "event": "paywall_viewed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 10.0,
+     "revenue_max": 20.0
+    },
+    {
+     "value": 27,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 2
+      }
+     ],
+     "revenue_min": 10.0,
+     "revenue_max": 20.0
+    },
+    {
+     "value": 28,
+     "all": [
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 10.0,
+     "revenue_max": 20.0
+    },
+    {
+     "value": 29,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 10.0,
+     "revenue_max": 20.0
+    },
+    {
+     "value": 30,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 10.0,
+     "revenue_max": 20.0
+    },
+    {
+     "value": 31,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "app_opened",
+       "min_count": 4
+      }
+     ],
+     "revenue_min": 10.0,
+     "revenue_max": 20.0
+    },
+    {
+     "value": 32,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 20.0,
+     "revenue_max": 40.0
+    },
+    {
+     "value": 33,
+     "all": [
+      {
+       "event": "onboarding_completed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 20.0,
+     "revenue_max": 40.0
+    },
+    {
+     "value": 34,
+     "all": [
+      {
+       "event": "paywall_viewed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 20.0,
+     "revenue_max": 40.0
+    },
+    {
+     "value": 35,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 2
+      }
+     ],
+     "revenue_min": 20.0,
+     "revenue_max": 40.0
+    },
+    {
+     "value": 36,
+     "all": [
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 20.0,
+     "revenue_max": 40.0
+    },
+    {
+     "value": 37,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 20.0,
+     "revenue_max": 40.0
+    },
+    {
+     "value": 38,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 20.0,
+     "revenue_max": 40.0
+    },
+    {
+     "value": 39,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "app_opened",
+       "min_count": 4
+      }
+     ],
+     "revenue_min": 20.0,
+     "revenue_max": 40.0
+    },
+    {
+     "value": 40,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 40.0,
+     "revenue_max": 70.0
+    },
+    {
+     "value": 41,
+     "all": [
+      {
+       "event": "onboarding_completed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 40.0,
+     "revenue_max": 70.0
+    },
+    {
+     "value": 42,
+     "all": [
+      {
+       "event": "paywall_viewed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 40.0,
+     "revenue_max": 70.0
+    },
+    {
+     "value": 43,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 2
+      }
+     ],
+     "revenue_min": 40.0,
+     "revenue_max": 70.0
+    },
+    {
+     "value": 44,
+     "all": [
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 40.0,
+     "revenue_max": 70.0
+    },
+    {
+     "value": 45,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 40.0,
+     "revenue_max": 70.0
+    },
+    {
+     "value": 46,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 40.0,
+     "revenue_max": 70.0
+    },
+    {
+     "value": 47,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "app_opened",
+       "min_count": 4
+      }
+     ],
+     "revenue_min": 40.0,
+     "revenue_max": 70.0
+    },
+    {
+     "value": 48,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 70.0,
+     "revenue_max": 120.0
+    },
+    {
+     "value": 49,
+     "all": [
+      {
+       "event": "onboarding_completed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 70.0,
+     "revenue_max": 120.0
+    },
+    {
+     "value": 50,
+     "all": [
+      {
+       "event": "paywall_viewed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 70.0,
+     "revenue_max": 120.0
+    },
+    {
+     "value": 51,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 2
+      }
+     ],
+     "revenue_min": 70.0,
+     "revenue_max": 120.0
+    },
+    {
+     "value": 52,
+     "all": [
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 70.0,
+     "revenue_max": 120.0
+    },
+    {
+     "value": 53,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 70.0,
+     "revenue_max": 120.0
+    },
+    {
+     "value": 54,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 70.0,
+     "revenue_max": 120.0
+    },
+    {
+     "value": 55,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "app_opened",
+       "min_count": 4
+      }
+     ],
+     "revenue_min": 70.0,
+     "revenue_max": 120.0
+    },
+    {
+     "value": 56,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 120.0,
+     "revenue_max": null
+    },
+    {
+     "value": 57,
+     "all": [
+      {
+       "event": "onboarding_completed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 120.0,
+     "revenue_max": null
+    },
+    {
+     "value": 58,
+     "all": [
+      {
+       "event": "paywall_viewed",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 120.0,
+     "revenue_max": null
+    },
+    {
+     "value": 59,
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 2
+      }
+     ],
+     "revenue_min": 120.0,
+     "revenue_max": null
+    },
+    {
+     "value": 60,
+     "all": [
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 120.0,
+     "revenue_max": null
+    },
+    {
+     "value": 61,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 120.0,
+     "revenue_max": null
+    },
+    {
+     "value": 62,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": 120.0,
+     "revenue_max": null
+    },
+    {
+     "value": 63,
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      },
+      {
+       "event": "app_opened",
+       "min_count": 4
+      }
+     ],
+     "revenue_min": 120.0,
+     "revenue_max": null
+    }
+   ],
+   "coarse": [
+    {
+     "value": "low",
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": null
+    },
+    {
+     "value": "medium",
+     "all": [
+      {
+       "event": "trial_started",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": null
+    },
+    {
+     "value": "medium",
+     "all": [
+      {
+       "event": "day1_retention",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": null
+    },
+    {
+     "value": "high",
+     "all": [],
+     "revenue_min": 0.01,
+     "revenue_max": null
+    }
+   ]
+  },
+  {
+   "index": 1,
+   "lock_on": null,
+   "coarse": [
+    {
+     "value": "low",
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": null
+    },
+    {
+     "value": "medium",
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 3
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": null
+    },
+    {
+     "value": "high",
+     "all": [],
+     "revenue_min": 0.01,
+     "revenue_max": null
+    }
+   ]
+  },
+  {
+   "index": 2,
+   "lock_on": null,
+   "coarse": [
+    {
+     "value": "low",
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 1
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": null
+    },
+    {
+     "value": "medium",
+     "all": [
+      {
+       "event": "app_opened",
+       "min_count": 3
+      }
+     ],
+     "revenue_min": null,
+     "revenue_max": null
+    },
+    {
+     "value": "high",
+     "all": [],
+     "revenue_min": 0.01,
+     "revenue_max": null
+    }
+   ]
+  }
+ ]
+}

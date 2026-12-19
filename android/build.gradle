@@ -1,0 +1,33 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'cx.snag.reactnative'
+version = '0.1.0'
+
+// The native SDK (cx.snag:snag-android) ships inside this package until it's on Maven Central. The app resolves
+// this module's dependencies, so the repository is added to every project. Refresh it from ../../android-sdk with
+// `npm run sync-native`.
+def snagRepo = new File(projectDir, 'maven')
+rootProject.allprojects {
+  repositories {
+    maven { url = uri(snagRepo) }
+  }
+}
+
+android {
+  namespace 'cx.snag.reactnative'
+  defaultConfig {
+    minSdkVersion 26 // the native Snag SDK's minimum
+    versionCode 1
+    versionName '0.1.0'
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  implementation 'cx.snag:snag-android:0.1.0'
+}

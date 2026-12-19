@@ -1,0 +1,10 @@
+node_modules/
+build/
+android/build/
+android/.gradle/
+example/ios/
+example/android/
+example/.expo/
+*.tgz
+.claude/
+.DS_Store

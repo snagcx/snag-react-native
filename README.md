@@ -1,0 +1,277 @@
+# Snag React Native SDK
+
+In-app support and engagement for subscription apps, for React Native and Expo. It's a thin bridge over the native
+[iOS](https://github.com/snagcx/snag-ios) and [Android](https://github.com/snagcx/snag-android) SDKs, so the messenger, help center, in-app messages and cancel
+flow are the same native screens. It's built with the Expo Modules API, so it works in:
+
+- **Expo apps**, with a development build (`npx expo run:ios`, EAS Build). It doesn't run in Expo Go, like any
+  package with native code.
+- **Bare React Native apps** that have Expo modules installed (`npx install-expo-modules@latest`).
+
+iOS 16.4+ (Expo's minimum) · Android 8.0+ (minSdk 26).
+
+## Install
+
+```bash
+npm install https://github.com/snagcx/snag-react-native/releases/download/0.1.0/snag-react-native-0.1.0.tgz
+```
+
+**Expo:** add the config plugin, then rebuild (`npx expo prebuild` or your next EAS build). It raises Android's
+`minSdkVersion` to 26.
+
+```json
+{ "expo": { "plugins": ["@snag/react-native"] } }
+```
+
+**Bare React Native:** set `minSdkVersion = 26` in `android/build.gradle`, then `cd ios && pod install`.
+
+## Quickstart
+
+```ts
+import Snag from '@snag/react-native';
+
+// Once, when the app starts
+await Snag.configure('pk_live_…');   // public SDK key from Settings → SDK keys
+
+// After your user logs in
+await Snag.identify(user.id, {
+  userHash: user.snagHash,           // HMAC-SHA256(identity secret, user.id), computed on your server
+  traits: { email: user.email, name: user.name, attributes: { plan: 'annual' } },
+});
+
+// Track what matters for segments and workflows (fire-and-forget)
+Snag.track('session_completed', { minutes: 10 });
+
+// On logout
+await Snag.logout();
+```
+
+Calls that talk to Snag's servers return a Promise that rejects with an error whose `code` is one of
+`not_configured`, `network`, `invalid_event_name`, `decoding`, `unsupported`, `no_activity`, `unknown_reward`, or the
+API's own error code. Fire-and-forget calls (`track`, `present…`, `checkForInAppMessages`) never throw; failures are logged instead.
+
+### Messenger
+
+```tsx
+import Snag, { useSnagUnreadCount } from '@snag/react-native';
+
+Snag.presentMessenger();                        // or ({ conversationId: 'cv_…' }) / ({ startNewConversation: true })
+Snag.presentHelpCenter();
+Snag.presentArticle('ar_…');
+
+// Unread badge
+function HelpButton() {
+  const unread = useSnagUnreadCount();
+  return <Button title={unread ? `Help (${unread})` : 'Help'} onPress={() => Snag.presentMessenger()} />;
+}
+
+// Appearance (defaults come from the dashboard)
+Snag.setTheme({ primary: '#4F46E5' });
+```
+
+`useSnagUser()` gives the current Snag user the same way. Outside components, use `Snag.addUnreadCountListener` and
+`Snag.addUserChangeListener`, which return a subscription with `remove()`.
+
+### In-app messages, offers and cancel flow
+
+In-app messages from workflows and broadcasts show automatically.
+
+```ts
+Snag.setOnPaywallRequested((placement) => showPaywall(placement ?? 'default'));
+Snag.setOnDeepLink((url) => router.push(url));
+await Snag.setInAppMessagesPaused(true);        // e.g. during onboarding
+
+// "Cancel subscription" button: survey → offer / pause / chat / article → store subscription settings
+const result = await Snag.presentCancelFlow(); // 'saved' | 'paused' | 'chatting' | 'proceededToCancel' | 'dismissed'
+```
+
+By default, offers are bought with StoreKit or Google Play Billing directly. If you buy through RevenueCat or your
+own purchase code, set a handler, buy the offer, and return whether it went through. Throwing counts as not bought.
+
+```ts
+Snag.setPurchaseHandler(async (p) => {
+  // p.offer.productId, p.offer.iosOfferId / androidBasePlanId / androidOfferId,
+  // p.accountToken (StoreKit appAccountToken / Play obfuscatedAccountId), p.signature (iOS promo offers)
+  return await myStore.buy(p);
+});
+```
+
+On Android, Snag's own Play Billing purchases need `com.android.billingclient:billing-ktx` in your app (RevenueCat
+and react-native-iap already include it).
+
+### Referrals
+
+Each user gets an invite code and link (`https://snag.cx/r/{code}`); set up the program and its rewards in the
+dashboard (Acquire → Referrals). Everything is on `Snag.referrals`.
+
+```ts
+import { Linking } from 'react-native';
+
+// Invite links that open the app claim the code: https://snag.cx/r/CODE, any URL with ?snag_ref=CODE,
+// snag://referrals?code=CODE. snag://referrals opens the referral sheet. Returns false for other URLs.
+Linking.getInitialURL().then((url) => url && Snag.referrals.handle(url));
+Linking.addEventListener('url', ({ url }) => {
+  if (!Snag.referrals.handle(url)) router.push(url); // not a referral link: route it yourself
+});
+
+<Button title="Invite friends" onPress={() => Snag.referrals.presentSheet()} />  // link, Share/Copy, rewards, code field
+<Button title="Share" onPress={() => Snag.referrals.share()} />                  // system share sheet with the share text
+
+const info = await Snag.referrals.info();           // { enabled, code, url, shareText, invited, qualified, rewards, … }
+const result = await Snag.referrals.claim('AB12CD'); // your own "Have an invite code?" field (source 'manual')
+if (result.status === 'rejected') showError(result.rejectReason);
+else if (result.reward) await Snag.referrals.redeem(result.reward);
+```
+
+`handle(url)` is synchronous on both platforms and returns whether the URL was a Snag referral link; the claim runs
+in the background and failures are logged, not thrown. Call it after `configure`.
+
+Rewards (`info.rewards`, `result.reward`) are handed over with `redeem(reward)` (or `redeem(reward.id)`):
+`offer_code` opens the store's redeem page with the code filled in, `offer` buys the Snag offer (through your
+purchase handler if you set one), and `custom` calls your handler. Snag then reports the reward as redeemed.
+`markShown(reward)` reports that you showed a reward in your own UI (the native sheet does this itself). Rewards
+are plain objects: `redeemUrl` is a string or null, `createdAt` an ISO 8601 string.
+
+```ts
+// custom rewards: grant reward.value (set in the dashboard) yourself; return true when granted
+Snag.referrals.setCustomRewardHandler(async (reward) => {
+  await api.grantCoins(reward.value);
+  return true;
+});
+```
+
+The native SDKs need an answer to a custom reward right away, which JavaScript can't give. When the user taps Redeem
+in the native sheet, Snag calls your handler and reports the reward as redeemed once it resolves true, but the open
+sheet keeps showing Redeem until it's reopened. `Snag.referrals.redeem()` waits for your handler as usual.
+
+**iOS:** the App Store doesn't pass the invite on to a fresh install, so iOS invitees type the code into the sheet's
+"Have an invite code?" field. For people who already have the app, set the program's iOS open URL in the dashboard
+to your scheme, e.g. `myapp://referral?snag_ref={code}` (or a universal link): the invite page then shows "Already
+have the app? Open it", and `handle(url)` claims the code from `snag_ref`.
+
+**Android:** Play Store installs from an invite link carry the code in the Play Install Referrer, which Snag claims
+once, on the first launch after install. Add `com.android.installreferrer:installreferrer:2.2` to
+`android/app/build.gradle` for that (Snag skips it when the library is missing).
+
+### Product analytics
+
+Screens, onboarding and paywalls, for the dashboard's funnels, retention and paywall reports. Each call is an event
+with a fixed name, so it also works in segments and workflow triggers. All of them are fire-and-forget.
+
+```ts
+Snag.screen('Home');                                           // screen_viewed
+Snag.onboardingStep('pick_goal', 2);                           // onboarding_step (1 = first step)
+Snag.onboardingCompleted();                                    // onboarding_completed
+Snag.paywallViewed('main', { placement: 'onboarding' });       // paywall_viewed
+Snag.paywallClosed('main', 'purchased', { productId: 'pro_annual' }); // paywall_closed, with seconds on it
+Snag.purchaseRestored({ productId: 'pro_annual' });            // purchase_restored
+
+await Snag.configure('pk_live_…', { autoCapture: false });     // no app_opened
+```
+
+With React Navigation, call `Snag.screen(route.name)` from the container's `onStateChange`.
+
+Each session start (launch, or return after 30+ minutes) records `app_opened` with `first_open` on a new install.
+Every event, `track()` included, carries the app version (without the build number) and a session id. Purchases
+themselves come from the App Store and Google Play, not from these calls.
+
+### Attribution from AppsFlyer, Adjust or Branch
+
+Pass your attribution provider's result to Snag so the dashboard can show which ad network and campaign brought
+each user (Apple Ads is collected on iOS without this). Pass the payload as is, from the provider's callback; it can
+be called before the session opens. Each distinct payload is sent once per install (AppsFlyer and Adjust call back
+on every launch), kept for a later launch if the network fails, and dropped if it's over 16 KB.
+
+```ts
+// react-native-appsflyer
+appsFlyer.onInstallConversionData((res) => Snag.setAttribution(res.data, 'appsflyer'));
+
+// react-native-adjust: in the attribution callback, or later with Adjust.getAttribution
+adjustConfig.setAttributionCallback((attribution) => Snag.setAttribution({ ...attribution }, 'adjust'));
+
+// react-native-branch
+branch.subscribe(({ params }) => params && Snag.setAttribution(params, 'branch'));
+
+// Your own attribution: `network` is required
+Snag.setAttribution({ network: 'tiktok', campaign_id: '1789', campaign_name: 'Spring' }, 'custom');
+```
+
+### Push notifications
+
+Upload your APNs key and FCM service account in the dashboard (Settings → Push). With
+[expo-notifications](https://docs.expo.dev/versions/latest/sdk/notifications/):
+
+```ts
+import * as Notifications from 'expo-notifications';
+
+// Token: APNs on iOS (hex), FCM on Android, which is what getDevicePushTokenAsync returns on each
+const { data: token } = await Notifications.getDevicePushTokenAsync();
+Snag.setPushToken(token);
+
+// Taps
+Notifications.addNotificationResponseReceivedListener((response) => {
+  const { content, trigger } = response.notification.request;
+  // iOS puts the APNs userInfo in trigger.payload; Android puts FCM data in content.data
+  const data = (trigger as any)?.payload ?? content.data;
+  Snag.handleNotification(data);
+});
+
+Snag.setOnNotificationOpened((n) => { /* route n.link yourself; otherwise reply pushes open the messenger */ });
+```
+
+With `@react-native-firebase/messaging`, pass `remoteMessage.data` to `Snag.handleNotification` from
+`onNotificationOpenedApp` and `getInitialNotification`, and to `Snag.handleRemoteMessage(data, remoteMessage.notification)`
+from `onMessage` to show Snag notifications while the app is open on Android.
+
+On Android, the module also picks up a Snag notification tap from the launch intent, including one that arrives
+before `configure` runs.
+
+## Platform differences
+
+| | iOS | Android |
+|---|---|---|
+| `deleteUser()` | not available yet (rejects with `unsupported`) | ✓ |
+| `setPushToken` | APNs token as hex | FCM token |
+| `handleRemoteMessage` | reports only; show it via your notification handler | shows the notification |
+| `apnsSandbox` option | ✓ | ignored |
+| Purchase handler `signature` | set for promotional offers | always null |
+| Referral invites on a fresh install | type the code (or open the app via `ios_open_url`) | claimed from the Play Install Referrer |
+| `referrals.redeem` of an `offer_code` | App Store redeem page | Google Play redeem page |
+
+`shouldShowInAppMessage` from the native SDKs isn't bridged: the native SDKs need an immediate answer, and a call
+into JavaScript can't give one. Use `setInAppMessagesPaused` instead.
+
+## Example app
+
+```bash
+cd example
+npm install
+npx expo prebuild
+EXPO_PUBLIC_SNAG_APP_KEY=pk_… EXPO_PUBLIC_SNAG_API_URL=http://localhost:8010 npx expo run:ios
+EXPO_PUBLIC_SNAG_APP_KEY=pk_… EXPO_PUBLIC_SNAG_API_URL=http://10.0.2.2:8010 npx expo run:android
+```
+
+Add `EXPO_PUBLIC_SNAG_SMOKE=1` to run the calls without anyone tapping. Each step prints `SMOKE <step>: <result>`
+in the Metro console, which helps on a simulator you can't tap.
+
+## Develop
+
+```bash
+npm install
+npm test && npm run typecheck
+npm run build                          # build/ (JS + types)
+
+# After changing ios-sdk or android-sdk: refresh the copies this package ships
+npm run sync-native                    # needs JDK 17+ for the Android build
+```
+
+The native SDKs ship inside this package:
+
+- **iOS:** `ios/Snag/` is a copy of `../ios-sdk/Sources/Snag`, compiled into the `SnagReactNative` pod together with
+  the bridge. The iOS SDK is a Swift package, and CocoaPods (which React Native uses) can't depend on one.
+  `npm run check-native` (run before `npm pack`) fails if the copy is stale.
+- **Android:** `android/maven/` holds `cx.snag:snag-android`, published from `../android-sdk`.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Docs: [docs.snag.cx](https://docs.snag.cx). Help: hi@snag.cx.

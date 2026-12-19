@@ -1,0 +1,66 @@
+{
+  "name": "@snag/react-native",
+  "version": "0.1.0",
+  "description": "In-app support and engagement for subscription apps: messenger, help center, in-app messages, offers and cancel flow. Bridges the native Snag iOS and Android SDKs for React Native and Expo.",
+  "main": "build/index.js",
+  "types": "build/index.d.ts",
+  "react-native": "src/index.ts",
+  "files": [
+    "build",
+    "src",
+    "!src/__tests__",
+    "ios",
+    "android/build.gradle",
+    "android/src",
+    "android/maven",
+    "plugin",
+    "!plugin/__tests__",
+    "app.plugin.js",
+    "expo-module.config.json"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "jest",
+    "sync-native": "./scripts/sync-native.sh",
+    "check-native": "./scripts/sync-native.sh --check",
+    "prepack": "npm run check-native && npm run clean && npm run build"
+  },
+  "keywords": [
+    "react-native",
+    "expo",
+    "snag",
+    "in-app support",
+    "messenger",
+    "subscriptions"
+  ],
+  "homepage": "https://snag.cx",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/snagcx/snag-react-native.git"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/jest": "^30.0.0",
+    "@types/react": "~19.3.0",
+    "expo": "^58.0.21",
+    "jest": "^30.0.0",
+    "jest-expo": "~58.0.13",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "typescript": "~6.0.3"
+  },
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "roots": [
+      "<rootDir>/src",
+      "<rootDir>/plugin"
+    ]
+  }
+}

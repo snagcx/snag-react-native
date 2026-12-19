@@ -1,0 +1,292 @@
+import Foundation
+import Combine
+
+/// A message the user sent that the server hasn't confirmed yet.
+public struct PendingMessage: Identifiable, Equatable, Sendable {
+    public enum State: Equatable, Sendable { case sending, failed(String) }
+    public let id: String // client id
+    public let body: String
+    public let imageData: Data?
+    public let fileName: String?
+    public var state: State
+    public let createdAt: Date
+}
+
+public enum ChatItem: Identifiable, Equatable {
+    case message(SnagMessage)
+    case pending(PendingMessage)
+    public var id: String {
+        switch self { case .message(let m): return m.id; case .pending(let p): return "pending-" + p.id }
+    }
+}
+
+/// An attachment chosen in the composer, uploaded when the message is sent.
+public struct DraftAttachment: Equatable, Sendable {
+    public let data: Data
+    public let filename: String
+    public let mimeType: String
+    public init(data: Data, filename: String, mimeType: String) { self.data = data; self.filename = filename; self.mimeType = mimeType }
+}
+
+/// Home screen state: remote settings and the user's conversations. Public so apps can build a custom UI.
+@MainActor
+public final class MessengerStore: ObservableObject {
+    @Published public private(set) var conversations: [SnagConversation] = []
+    @Published public private(set) var settings = SnagRemoteSettings(raw: [:])
+    @Published public private(set) var user: SnagUser?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var error: String?
+    @Published public private(set) var isConnected = false
+
+    let core: SnagCore
+    private var sub: UUID?
+    private var cancellables = Set<AnyCancellable>()
+
+    init(core: SnagCore) {
+        self.core = core
+        user = core.cachedUser.get()
+        sub = core.bus.subscribe { [weak self] e in Task { @MainActor in self?.apply(e) } }
+        // identify()/logout() can finish after the messenger opened: reload for the new user.
+        NotificationCenter.default.publisher(for: SnagCore.sessionChanged, object: core)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in Task { await self?.refresh() } }
+            .store(in: &cancellables)
+        Task { settings = await core.session.settings }
+    }
+
+    /// The store for the configured SDK, or nil before `Snag.configure`.
+    public static func make() -> MessengerStore? { Snag.current.map { MessengerStore(core: $0) } }
+
+    deinit {
+        if let sub { core.bus.unsubscribe(sub) }
+    }
+
+    public func refresh() async {
+        isLoading = conversations.isEmpty
+        defer { isLoading = false }
+        do {
+            conversations = try await core.chat.conversations().sorted { ($0.lastMessageAt ?? $0.createdAt) > ($1.lastMessageAt ?? $1.createdAt) }
+            settings = await core.session.settings
+            user = core.cachedUser.get()
+            isConnected = await core.realtime.isConnected
+            error = nil
+            core.setUnread(conversations.reduce(0) { $0 + $1.unreadCount })
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    public func conversationStore(for id: String?) -> ConversationStore { ConversationStore(core: core, conversationId: id) }
+
+    private func apply(_ e: SnagRealtimeEvent) {
+        switch e {
+        case .connected:
+            isConnected = true
+            Task { await refresh() } // catch up after reconnecting
+        case .disconnected: isConnected = false
+        case .conversationUpdated(let c):
+            if let i = conversations.firstIndex(where: { $0.id == c.id }) { conversations[i] = c } else { conversations.insert(c, at: 0) }
+            conversations.sort { ($0.lastMessageAt ?? $0.createdAt) > ($1.lastMessageAt ?? $1.createdAt) }
+        default: break
+        }
+    }
+}
+
+/// One conversation thread (or a new one, when `conversationId` is nil until the first message is sent).
+@MainActor
+public final class ConversationStore: ObservableObject {
+    @Published public private(set) var conversation: SnagConversation?
+    @Published public private(set) var items: [ChatItem] = []
+    @Published public private(set) var hasMore = false
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var agentTyping: String?
+    @Published public private(set) var error: String?
+    @Published public private(set) var readByAgentAt: Date?
+    @Published public var draft = "" { didSet { draftChanged() } }
+
+    public private(set) var conversationId: String?
+    let core: SnagCore
+    private var messages: [SnagMessage] = []
+    private var pending: [PendingMessage] = []
+    private var drafts: [String: DraftAttachment] = [:] // client id → attachment, kept for retry
+    private var sub: UUID?
+    private var isVisible = false
+    private var typingSent = false
+    private var typingStopTask: Task<Void, Never>?
+    private var agentTypingClear: Task<Void, Never>?
+
+    init(core: SnagCore, conversationId: String?) {
+        self.core = core
+        self.conversationId = conversationId
+        sub = core.bus.subscribe { [weak self] e in Task { @MainActor in self?.apply(e) } }
+    }
+
+    deinit { if let sub { core.bus.unsubscribe(sub) } }
+
+    public var isNew: Bool { conversationId == nil }
+
+    public func load() async {
+        guard let id = conversationId else { return }
+        isLoading = messages.isEmpty
+        defer { isLoading = false }
+        do {
+            async let conv = core.chat.conversation(id)
+            async let page = core.chat.messages(id)
+            let (c, p) = try await (conv, page)
+            conversation = c
+            hasMore = p.hasMore
+            merge(p.data)
+            error = nil
+            if isVisible { markRead() }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    public func loadOlder() async {
+        guard let id = conversationId, hasMore, let oldest = messages.first?.id else { return }
+        do {
+            let p = try await core.chat.messages(id, before: oldest)
+            hasMore = p.hasMore
+            merge(p.data)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// Call when the thread is on screen (marks agent replies read) or leaves it.
+    public func setVisible(_ visible: Bool) {
+        isVisible = visible
+        if visible { markRead() } else { stopTyping() }
+    }
+
+    public func send(attachment: DraftAttachment? = nil) {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty || attachment != nil else { return }
+        draft = ""
+        stopTyping()
+        let p = PendingMessage(id: UUID().uuidString.lowercased(), body: text,
+                               imageData: attachment?.mimeType.hasPrefix("image/") == true ? attachment?.data : nil,
+                               fileName: attachment?.filename, state: .sending, createdAt: Date())
+        if let attachment { drafts[p.id] = attachment }
+        pending.append(p)
+        rebuild()
+        Task { await deliver(p) }
+    }
+
+    public func retry(_ clientId: String) {
+        guard let i = pending.firstIndex(where: { $0.id == clientId }) else { return }
+        pending[i].state = .sending
+        rebuild()
+        let p = pending[i]
+        Task { await deliver(p) }
+    }
+
+    public func discard(_ clientId: String) {
+        pending.removeAll { $0.id == clientId }
+        drafts[clientId] = nil
+        rebuild()
+    }
+
+    public func rate(_ rating: Int, comment: String = "") async {
+        guard let id = conversationId else { return }
+        do {
+            try await core.chat.rate(id, rating: rating, comment: comment)
+            conversation?.csatRating = rating
+        } catch { self.error = error.localizedDescription }
+    }
+
+    // MARK: - Internals
+
+    private func deliver(_ p: PendingMessage) async {
+        do {
+            var attachmentIds: [String] = []
+            if let a = drafts[p.id] {
+                attachmentIds = [try await core.chat.upload(data: a.data, filename: a.filename, mimeType: a.mimeType).id]
+            }
+            let message: SnagMessage
+            if let id = conversationId {
+                message = try await core.chat.send(id, body: p.body, attachmentIds: attachmentIds, clientId: p.id)
+            } else {
+                let created = try await core.chat.start(body: p.body, attachmentIds: attachmentIds, clientId: p.id)
+                conversationId = created.conversation.id
+                conversation = created.conversation
+                message = created.message
+            }
+            drafts[p.id] = nil
+            merge([message])
+        } catch {
+            if let i = pending.firstIndex(where: { $0.id == p.id }) {
+                pending[i].state = .failed(error.localizedDescription)
+                rebuild()
+            }
+        }
+    }
+
+    private func merge(_ incoming: [SnagMessage]) {
+        guard !incoming.isEmpty else { return }
+        var byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        for m in incoming { byId[m.id] = m }
+        messages = byId.values.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+        let confirmed = Set(messages.map(\.clientId).filter { !$0.isEmpty })
+        pending.removeAll { confirmed.contains($0.id) }
+        readByAgentAt = messages.compactMap(\.readByAgentAt).max() ?? readByAgentAt
+        rebuild()
+    }
+
+    private func rebuild() {
+        items = messages.map { .message($0) } + pending.map { .pending($0) }
+    }
+
+    private func markRead() {
+        guard let id = conversationId, messages.contains(where: { !$0.isFromUser }) else { return }
+        Task { try? await core.chat.markRead(id) }
+        if conversation?.unreadCount ?? 0 > 0 { conversation?.unreadCount = 0 }
+    }
+
+    private func apply(_ e: SnagRealtimeEvent) {
+        switch e {
+        case .messageCreated(let m) where m.conversationId == conversationId:
+            if !m.isFromUser { agentTyping = nil }
+            merge([m])
+            if !m.isFromUser, isVisible { markRead() }
+        case .conversationUpdated(let c) where c.id == conversationId:
+            conversation = c
+        case .conversationRead(let id, let at) where id == conversationId:
+            readByAgentAt = at ?? Date()
+        case .typing(let id, let typing, let name) where id == conversationId:
+            agentTyping = typing ? (name ?? "") : nil
+            agentTypingClear?.cancel()
+            if typing {
+                // The server doesn't guarantee a stop event (e.g. the agent closed the tab).
+                agentTypingClear = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 8_000_000_000)
+                    if !Task.isCancelled { self?.agentTyping = nil }
+                }
+            }
+        case .connected:
+            // Catch up on anything missed while disconnected.
+            if conversationId != nil { Task { await load() } }
+        default: break
+        }
+    }
+
+    private func draftChanged() {
+        guard let id = conversationId else { return }
+        if draft.isEmpty { stopTyping(); return }
+        if !typingSent {
+            typingSent = true
+            Task { await core.realtime.sendTyping(conversationId: id, typing: true) }
+        }
+        typingStopTask?.cancel()
+        typingStopTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if !Task.isCancelled { self?.stopTyping() }
+        }
+    }
+
+    private func stopTyping() {
+        typingStopTask?.cancel()
+        guard typingSent, let id = conversationId else { return }
+        typingSent = false
+        Task { await core.realtime.sendTyping(conversationId: id, typing: false) }
+    }
+}

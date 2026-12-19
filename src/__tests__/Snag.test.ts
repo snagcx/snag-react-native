@@ -1,0 +1,391 @@
+type Listener = (event: any) => void;
+
+const listeners: Record<string, Listener[]> = {};
+
+const mockNative = {
+  configure: jest.fn(async () => {}),
+  isConfigured: jest.fn(() => true),
+  identify: jest.fn(async (id: string) => ({ id: 'eu_1', userId: id })),
+  setTraits: jest.fn(async () => ({ id: 'eu_1' })),
+  track: jest.fn(),
+  screen: jest.fn(),
+  onboardingStep: jest.fn(),
+  onboardingCompleted: jest.fn(),
+  paywallViewed: jest.fn(),
+  paywallClosed: jest.fn(),
+  purchaseRestored: jest.fn(),
+  setAttribution: jest.fn(),
+  setPushToken: jest.fn(),
+  handleNotification: jest.fn(async () => true),
+  handleRemoteMessage: jest.fn(async () => true),
+  setTheme: jest.fn(),
+  presentMessenger: jest.fn(async () => {}),
+  setHandlers: jest.fn(),
+  resolvePurchase: jest.fn(),
+  referralInfo: jest.fn(async () => ({ rewards: [] as unknown[] })),
+  claimReferral: jest.fn(async () => ({ status: 'claimed', rejectReason: null, reward: null })),
+  handleReferralUrl: jest.fn((url: string) => url.includes('snag_ref=')),
+  shareReferral: jest.fn(async () => {}),
+  presentReferralSheet: jest.fn(async () => {}),
+  redeemReferralReward: jest.fn(async () => true),
+  markReferralRewardShown: jest.fn(),
+  unreadCount: jest.fn(() => 3),
+  addListener: jest.fn((name: string, fn: Listener) => {
+    (listeners[name] ??= []).push(fn);
+    return { remove: () => (listeners[name] = listeners[name].filter((l) => l !== fn)) };
+  }),
+};
+
+// A getter, because the factory runs (on import) before `mockNative` is initialized.
+jest.mock('../SnagNativeModule', () => ({
+  __esModule: true,
+  get default() {
+    return mockNative;
+  },
+}));
+
+import Snag, { parseColor } from '../index';
+
+function emit(name: string, event: unknown) {
+  (listeners[name] ?? []).forEach((l) => l(event));
+}
+
+const flushPromises = () => new Promise<void>((r) => setTimeout(r, 0));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  Snag.setOnDeepLink(null);
+  Snag.setOnPaywallRequested(null);
+  Snag.setOnNotificationOpened(null);
+  Snag.setPurchaseHandler(null);
+  Snag.referrals.setCustomRewardHandler(null);
+  jest.clearAllMocks();
+});
+
+describe('configure', () => {
+  it('refuses secret keys without calling native', async () => {
+    await expect(Snag.configure('sk_live_secret')).rejects.toThrow(/public SDK key/);
+    expect(mockNative.configure).not.toHaveBeenCalled();
+  });
+
+  it('fills in default options and syncs handlers', async () => {
+    await Snag.configure('pk_test_1', { apiUrl: 'http://localhost:8010', logLevel: 'debug' });
+    expect(mockNative.configure).toHaveBeenCalledWith('pk_test_1', {
+      apiUrl: 'http://localhost:8010',
+      flushIntervalSeconds: 15,
+      flushAt: 20,
+      maxQueuedEvents: 1000,
+      logLevel: 'debug',
+      observePurchases: true,
+      collectAppleAdsAttribution: true,
+      apnsSandbox: null,
+      autoCapture: true,
+    });
+    expect(mockNative.setHandlers).toHaveBeenCalledWith(false, false, false, false, false);
+  });
+
+  it('passes autoCapture through', async () => {
+    await Snag.configure('pk_test_1', { autoCapture: false });
+    expect(mockNative.configure).toHaveBeenCalledWith('pk_test_1', expect.objectContaining({ autoCapture: false }));
+  });
+});
+
+describe('product analytics', () => {
+  it('forwards each call with nulls for missing options', () => {
+    Snag.screen('Home');
+    Snag.screen('Settings', { tab: 'billing' });
+    Snag.onboardingStep('pick_goal', 2);
+    Snag.onboardingCompleted();
+    Snag.paywallViewed('main', { placement: 'onboarding' });
+    Snag.paywallViewed('other');
+    Snag.paywallClosed('main', 'purchased', { productId: 'pro_annual', placement: 'onboarding' });
+    Snag.paywallClosed('other', 'dismissed');
+    Snag.purchaseRestored({ productId: 'pro_annual' });
+    Snag.purchaseRestored();
+    expect(mockNative.screen.mock.calls).toEqual([
+      ['Home', {}],
+      ['Settings', { tab: 'billing' }],
+    ]);
+    expect(mockNative.onboardingStep).toHaveBeenCalledWith('pick_goal', 2);
+    expect(mockNative.onboardingCompleted).toHaveBeenCalledTimes(1);
+    expect(mockNative.paywallViewed.mock.calls).toEqual([
+      ['main', 'onboarding'],
+      ['other', null],
+    ]);
+    expect(mockNative.paywallClosed.mock.calls).toEqual([
+      ['main', 'purchased', 'pro_annual', 'onboarding'],
+      ['other', 'dismissed', null, null],
+    ]);
+    expect(mockNative.purchaseRestored.mock.calls).toEqual([['pro_annual'], [null]]);
+  });
+
+  it('never throws', () => {
+    mockNative.screen.mockImplementationOnce(() => {
+      throw new Error('not configured');
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => Snag.screen('Home')).not.toThrow();
+    expect(warn).toHaveBeenCalledWith('[Snag]', 'not configured');
+    warn.mockRestore();
+  });
+});
+
+describe('attribution', () => {
+  it('forwards the payload and provider to native', () => {
+    const data = { af_status: 'Non-organic', media_source: 'Facebook Ads', campaign_id: '123', is_first_launch: true };
+    Snag.setAttribution(data, 'appsflyer');
+    expect(mockNative.setAttribution).toHaveBeenCalledWith(data, 'appsflyer');
+  });
+
+  it('makes the payload JSON-safe', () => {
+    const when = new Date('2026-01-02T03:04:05.000Z');
+    Snag.setAttribution(
+      { network: 'meta', at: when, skip: undefined, n: NaN, nested: { list: [1, undefined, when] }, fn: () => 1 },
+      'custom',
+    );
+    const [sent, provider] = mockNative.setAttribution.mock.calls[0] as unknown as [Record<string, unknown>, string];
+    expect(provider).toBe('custom');
+    expect(sent).toEqual({
+      network: 'meta',
+      at: '2026-01-02T03:04:05.000Z',
+      n: null,
+      nested: { list: [1, null, '2026-01-02T03:04:05.000Z'] },
+      fn: expect.any(String),
+    });
+    expect('skip' in sent).toBe(false);
+  });
+
+  it('ignores an unknown provider or a non-object payload without throwing', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => Snag.setAttribution({ a: 1 }, 'kochava' as never)).not.toThrow();
+    expect(() => Snag.setAttribution(null as never, 'adjust')).not.toThrow();
+    expect(() => Snag.setAttribution([1, 2] as never, 'branch')).not.toThrow();
+    expect(mockNative.setAttribution).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(3);
+    warn.mockRestore();
+  });
+
+  it('swallows native errors', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockNative.setAttribution.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    expect(() => Snag.setAttribution({ network: 'tiktok' }, 'custom')).not.toThrow();
+    expect(warn).toHaveBeenCalledWith('[Snag]', 'boom');
+    warn.mockRestore();
+  });
+});
+
+describe('identity', () => {
+  it('passes traits with nulls for missing fields', async () => {
+    await Snag.identify('user_1', { userHash: 'h', traits: { email: 'a@b.c', attributes: { plan: 'pro' } } });
+    expect(mockNative.identify).toHaveBeenCalledWith('user_1', 'h', {
+      email: 'a@b.c',
+      name: null,
+      phone: null,
+      avatarUrl: null,
+      attributes: { plan: 'pro' },
+    });
+  });
+
+  it('identify without options sends nulls', async () => {
+    await Snag.identify('user_2');
+    expect(mockNative.identify).toHaveBeenCalledWith('user_2', null, null);
+  });
+
+  it('setAttributes goes through setTraits', async () => {
+    await Snag.setAttributes({ streak: 4, old: null });
+    expect(mockNative.setTraits).toHaveBeenCalledWith(expect.objectContaining({ attributes: { streak: 4, old: null } }));
+  });
+});
+
+describe('fire-and-forget calls', () => {
+  it('track never throws', () => {
+    mockNative.track.mockImplementationOnce(() => {
+      throw new Error('invalid_event_name');
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => Snag.track('snag_reserved')).not.toThrow();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('presentMessenger swallows rejections', async () => {
+    mockNative.presentMessenger.mockRejectedValueOnce(new Error('boom'));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    Snag.presentMessenger({ conversationId: 'cv_1' });
+    await flushPromises();
+    expect(mockNative.presentMessenger).toHaveBeenCalledWith('cv_1', false);
+    expect(warn).toHaveBeenCalledWith('[Snag]', 'boom');
+    warn.mockRestore();
+  });
+});
+
+describe('push', () => {
+  it('ignores payloads that are not Snag\'s', async () => {
+    expect(await Snag.handleNotification({ foo: 'bar' })).toBe(false);
+    expect(await Snag.handleNotification(null)).toBe(false);
+    expect(await Snag.handleRemoteMessage({ foo: 'bar' })).toBe(false);
+    expect(mockNative.handleNotification).not.toHaveBeenCalled();
+    expect(mockNative.handleRemoteMessage).not.toHaveBeenCalled();
+  });
+
+  it('forwards Snag payloads', async () => {
+    expect(await Snag.handleNotification({ snag: '{"kind":"reply"}' })).toBe(true);
+    await Snag.handleRemoteMessage({ snag: '{}' }, { title: 'Hi' });
+    expect(mockNative.handleRemoteMessage).toHaveBeenCalledWith({ snag: '{}' }, 'Hi', null, null);
+  });
+});
+
+describe('theme', () => {
+  it('parses hex colors to ARGB', () => {
+    expect(parseColor('#4F46E5')).toBe(0xff4f46e5);
+    expect(parseColor('804F46E5')).toBe(0x804f46e5);
+    expect(() => parseColor('red')).toThrow(/isn't a color/);
+  });
+
+  it('sends defaults', () => {
+    Snag.setTheme({ primary: '#000000' });
+    expect(mockNative.setTheme).toHaveBeenCalledWith({
+      primary: 0xff000000,
+      onPrimary: 0xffffffff,
+      cornerRadius: 18,
+      colorScheme: null,
+    });
+  });
+});
+
+describe('handlers', () => {
+  it('tells native which handlers are set and routes events', () => {
+    const onLink = jest.fn();
+    const onPaywall = jest.fn();
+    Snag.setOnDeepLink(onLink);
+    expect(mockNative.setHandlers).toHaveBeenLastCalledWith(true, false, false, false, false);
+    Snag.setOnPaywallRequested(onPaywall);
+    expect(mockNative.setHandlers).toHaveBeenLastCalledWith(true, true, false, false, false);
+
+    emit('onDeepLink', { url: 'app://offer' });
+    emit('onPaywallRequested', { placement: null });
+    expect(onLink).toHaveBeenCalledWith('app://offer');
+    expect(onPaywall).toHaveBeenCalledWith(null);
+  });
+
+  it('answers purchase requests with the handler\'s result', async () => {
+    Snag.setPurchaseHandler(async (p) => p.offer.productId === 'annual');
+    emit('onPurchaseRequested', { requestId: 'r1', purchase: { offer: { productId: 'annual' } } });
+    await flushPromises();
+    expect(mockNative.resolvePurchase).toHaveBeenCalledWith('r1', true, null);
+  });
+
+  it('reports a throwing purchase handler as an error', async () => {
+    Snag.setPurchaseHandler(async () => {
+      throw new Error('card declined');
+    });
+    emit('onPurchaseRequested', { requestId: 'r2', purchase: { offer: {} } });
+    await flushPromises();
+    expect(mockNative.resolvePurchase).toHaveBeenCalledWith('r2', false, 'card declined');
+  });
+
+  it('answers false when no purchase handler is set', async () => {
+    emit('onPurchaseRequested', { requestId: 'r3', purchase: { offer: {} } });
+    await flushPromises();
+    expect(mockNative.resolvePurchase).toHaveBeenCalledWith('r3', false, null);
+  });
+
+  it('unread listener unwraps the count', () => {
+    const fn = jest.fn();
+    const sub = Snag.addUnreadCountListener(fn);
+    emit('onUnreadCountChange', { count: 7 });
+    sub.remove();
+    emit('onUnreadCountChange', { count: 8 });
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenCalledWith(7);
+  });
+});
+
+describe('referrals', () => {
+  const reward = {
+    id: 'rwd_1',
+    role: 'invitee',
+    kind: 'custom',
+    label: '100 coins',
+    status: 'ready',
+    code: null,
+    redeemUrl: null,
+    offerId: null,
+    value: 'coins:100',
+    createdAt: '2026-12-16T10:00:00.000Z',
+    isRedeemable: true,
+  };
+
+  it('claims with the manual source by default and checks the source', async () => {
+    await Snag.referrals.claim('ab12cd');
+    expect(mockNative.claimReferral).toHaveBeenCalledWith('ab12cd', 'manual');
+    await Snag.referrals.claim('AB12CD', 'install_referrer');
+    expect(mockNative.claimReferral).toHaveBeenLastCalledWith('AB12CD', 'install_referrer');
+    await expect(Snag.referrals.claim('AB12CD', 'email' as never)).rejects.toThrow(/unknown source/);
+  });
+
+  it('handles links synchronously', () => {
+    expect(Snag.referrals.handle('myapp://referral?snag_ref=AB12CD')).toBe(true);
+    expect(Snag.referrals.handle('myapp://settings')).toBe(false);
+    mockNative.handleReferralUrl.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    expect(Snag.referrals.handle('myapp://x')).toBe(false);
+  });
+
+  it('redeems non-custom rewards natively', async () => {
+    const offer = { ...reward, kind: 'offer_code', redeemUrl: 'https://apps.apple.com/redeem?code=X' };
+    await expect(Snag.referrals.redeem(offer)).resolves.toBe(true);
+    expect(mockNative.redeemReferralReward).toHaveBeenCalledWith(offer, false);
+  });
+
+  it('runs the custom handler in JS, then reports the grant', async () => {
+    const handler = jest.fn(async () => true);
+    Snag.referrals.setCustomRewardHandler(handler);
+    expect(mockNative.setHandlers).toHaveBeenLastCalledWith(false, false, false, false, true);
+    await expect(Snag.referrals.redeem(reward)).resolves.toBe(true);
+    expect(handler).toHaveBeenCalledWith(reward);
+    expect(mockNative.redeemReferralReward).toHaveBeenCalledWith(reward, true);
+  });
+
+  it('does not report a custom reward the handler declined, or one without a handler', async () => {
+    await expect(Snag.referrals.redeem(reward)).resolves.toBe(false);
+    Snag.referrals.setCustomRewardHandler(() => false);
+    await expect(Snag.referrals.redeem(reward)).resolves.toBe(false);
+    await expect(Snag.referrals.redeem({ ...reward, status: 'waiting_for_code' })).resolves.toBe(false);
+    expect(mockNative.redeemReferralReward).not.toHaveBeenCalled();
+  });
+
+  it('looks rewards up by id', async () => {
+    mockNative.referralInfo.mockResolvedValueOnce({ rewards: [reward] });
+    Snag.referrals.setCustomRewardHandler(() => true);
+    await expect(Snag.referrals.redeem('rwd_1')).resolves.toBe(true);
+    mockNative.referralInfo.mockResolvedValueOnce({ rewards: [] });
+    await expect(Snag.referrals.redeem('rwd_2')).rejects.toMatchObject({ code: 'unknown_reward' });
+  });
+
+  it('marks rewards shown by object or id', async () => {
+    Snag.referrals.markShown(reward);
+    await flushPromises();
+    expect(mockNative.markReferralRewardShown).toHaveBeenCalledWith(reward);
+  });
+
+  it('grants custom rewards the native sheet asks about', async () => {
+    Snag.referrals.setCustomRewardHandler(async (r) => r.value === 'coins:100');
+    emit('onCustomRewardRequested', { reward });
+    await flushPromises();
+    expect(mockNative.redeemReferralReward).toHaveBeenCalledWith(reward, true);
+  });
+
+  it('share and presentSheet are fire-and-forget', async () => {
+    mockNative.shareReferral.mockRejectedValueOnce(new Error('no_activity'));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => Snag.referrals.share()).not.toThrow();
+    Snag.referrals.presentSheet();
+    await flushPromises();
+    expect(mockNative.presentReferralSheet).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});

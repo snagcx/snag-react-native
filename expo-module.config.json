@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["SnagModule"]
+  },
+  "android": {
+    "modules": ["cx.snag.reactnative.SnagModule"]
+  }
+}

@@ -1,0 +1,127 @@
+import { NativeModule, requireNativeModule } from 'expo';
+
+import type {
+  SnagAttributionProvider,
+  SnagCancelFlowResult,
+  SnagJSONValue,
+  SnagLogLevel,
+  SnagNotification,
+  SnagOfferPurchase,
+  SnagPaywallOutcome,
+  SnagReferralClaimResult,
+  SnagReferralClaimSource,
+  SnagReferralInfo,
+  SnagReferralReward,
+  SnagUser,
+} from './types';
+
+/** Options as the native side takes them: every field filled in. */
+export interface NativeOptions {
+  apiUrl: string;
+  flushIntervalSeconds: number;
+  flushAt: number;
+  maxQueuedEvents: number;
+  logLevel: SnagLogLevel;
+  observePurchases: boolean;
+  collectAppleAdsAttribution: boolean;
+  apnsSandbox: boolean | null;
+  autoCapture: boolean;
+}
+
+export interface NativeTraits {
+  email: string | null;
+  name: string | null;
+  phone: string | null;
+  avatarUrl: string | null;
+  attributes: Record<string, SnagJSONValue> | null;
+}
+
+export interface NativeTheme {
+  /** ARGB as an unsigned 32-bit integer, or null for the dashboard's color. */
+  primary: number | null;
+  onPrimary: number;
+  cornerRadius: number;
+  colorScheme: 'light' | 'dark' | null;
+}
+
+export type NativeEvents = {
+  onUserChange(user: SnagUser): void;
+  onUnreadCountChange(event: { count: number }): void;
+  onNotificationOpened(notification: SnagNotification): void;
+  onDeepLink(event: { url: string }): void;
+  onPaywallRequested(event: { placement: string | null }): void;
+  onPurchaseRequested(event: { requestId: string; purchase: SnagOfferPurchase }): void;
+  onCustomRewardRequested(event: { reward: SnagReferralReward }): void;
+};
+
+export declare class SnagNativeModule extends NativeModule<NativeEvents> {
+  configure(appKey: string, options: NativeOptions): Promise<void>;
+  isConfigured(): boolean;
+  nativeSdkVersion(): string;
+
+  identify(userId: string, userHash: string | null, traits: NativeTraits | null): Promise<SnagUser>;
+  setTraits(traits: NativeTraits): Promise<SnagUser>;
+  logout(): Promise<void>;
+  deleteUser(): Promise<void>;
+  currentUser(): SnagUser | null;
+  appAccountToken(): string | null;
+
+  track(name: string, properties: Record<string, SnagJSONValue>): void;
+  flush(): Promise<void>;
+
+  screen(name: string, properties: Record<string, SnagJSONValue>): void;
+  onboardingStep(step: string, index: number): void;
+  onboardingCompleted(): void;
+  paywallViewed(paywall: string, placement: string | null): void;
+  paywallClosed(
+    paywall: string,
+    outcome: SnagPaywallOutcome,
+    productId: string | null,
+    placement: string | null,
+  ): void;
+  purchaseRestored(productId: string | null): void;
+
+  setAttribution(data: Record<string, SnagJSONValue>, provider: SnagAttributionProvider): void;
+
+  setPushToken(token: string): void;
+  handleNotification(data: Record<string, unknown>): Promise<boolean>;
+  handleRemoteMessage(
+    data: Record<string, unknown>,
+    title: string | null,
+    body: string | null,
+    imageUrl: string | null,
+  ): Promise<boolean>;
+  setOpensMessengerForReplies(value: boolean): void;
+
+  unreadCount(): number;
+  setTheme(theme: NativeTheme): void;
+  presentMessenger(conversationId: string | null, startNewConversation: boolean): Promise<void>;
+  presentHelpCenter(): Promise<void>;
+  presentArticle(id: string): Promise<void>;
+  presentCancelFlow(): Promise<SnagCancelFlowResult>;
+
+  setInAppMessagesPaused(paused: boolean): Promise<void>;
+  checkForInAppMessages(): Promise<void>;
+  setHandlers(
+    deepLink: boolean,
+    paywall: boolean,
+    notificationOpened: boolean,
+    purchase: boolean,
+    customReward: boolean,
+  ): void;
+  resolvePurchase(requestId: string, purchased: boolean, errorMessage: string | null): void;
+
+  redeemOffer(idOrKey: string): Promise<boolean>;
+  syncPurchases(): Promise<void>;
+
+  referralInfo(): Promise<SnagReferralInfo>;
+  claimReferral(code: string, source: SnagReferralClaimSource): Promise<SnagReferralClaimResult>;
+  handleReferralUrl(url: string): boolean;
+  shareReferral(): Promise<void>;
+  presentReferralSheet(): Promise<void>;
+  /** `granted`: JS's custom-reward handler already granted it (custom rewards only). */
+  redeemReferralReward(reward: SnagReferralReward, granted: boolean): Promise<boolean>;
+  markReferralRewardShown(reward: SnagReferralReward): void;
+}
+
+export default requireNativeModule<SnagNativeModule>('Snag');
