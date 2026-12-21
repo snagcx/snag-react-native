@@ -15,6 +15,8 @@ import { useEffect, useState } from 'react';
 
 import Native, { type NativeTheme, type NativeTraits } from './SnagNativeModule';
 import type {
+  SnagAdRevenue,
+  SnagAdRevenuePrecision,
   SnagAttributionProvider,
   SnagCancelFlowResult,
   SnagError,
@@ -168,6 +170,35 @@ function jsonSafe(v: unknown, depth = 0): SnagJSONValue {
     return out;
   }
   return String(v);
+}
+
+const adRevenuePrecisions: readonly SnagAdRevenuePrecision[] = ['estimated', 'publisher_provided', 'precise', 'unknown'];
+/** AdMob's numeric precision (`RevenuePrecisions` / `AdValue.PrecisionType`), by value. */
+const adMobPrecisions: readonly SnagAdRevenuePrecision[] = ['unknown', 'estimated', 'publisher_provided', 'precise'];
+
+/**
+ * An ad revenue amount as a plain decimal string ("0.000123"), never exponent notation, so a fraction of a cent
+ * survives the bridge and JSON. Numbers are rounded to 10 decimal places. Null unless it's a finite number > 0.
+ */
+export function adRevenueValue(value: number | string): string | null {
+  let s: string;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0 || value >= 1e15) return null;
+    s = value.toFixed(10);
+  } else if (typeof value === 'string') {
+    s = value.trim();
+    if (!/^\d+(\.\d+)?$/.test(s)) return null;
+  } else {
+    return null;
+  }
+  s = s.replace(/^0+(?=\d)/, '');
+  if (s.includes('.')) s = s.replace(/\.?0+$/, '');
+  return /[1-9]/.test(s) ? s : null;
+}
+
+function adRevenuePrecision(p: SnagAdRevenuePrecision | number | undefined): SnagAdRevenuePrecision {
+  if (typeof p === 'number') return adMobPrecisions[p] ?? 'unknown';
+  return p != null && adRevenuePrecisions.includes(p) ? p : 'unknown';
 }
 
 /** `#RRGGBB` or `#AARRGGBB` → ARGB as an unsigned 32-bit integer. */
@@ -445,6 +476,41 @@ const Snag = {
       return;
     }
     quiet(() => Native.setAttribution(jsonSafe(data) as Record<string, SnagJSONValue>, provider));
+  },
+
+  // --- ad revenue -------------------------------------------------------------------------------------------
+
+  /**
+   * Records what one ad impression earned (reserved event `snag_ad_revenue`), so the dashboard shows ad revenue
+   * next to subscriptions and in-app purchases. Call it from your ad SDK's paid event; with
+   * react-native-google-mobile-ads pass the `PAID` event's `value`, `currency` and `precision` as they are.
+   * `value` is in major units of `currency` (not micros). Ignored, with a warning, unless value > 0 and currency is
+   * set. Fire-and-forget: never throws.
+   */
+  trackAdRevenue(revenue: SnagAdRevenue): void {
+    const value = adRevenueValue(revenue?.value);
+    if (value == null) {
+      log(`trackAdRevenue: value must be a number > 0 in major currency units (got ${String(revenue?.value)}); ignored`);
+      return;
+    }
+    const currency = typeof revenue.currency === 'string' ? revenue.currency.trim().toUpperCase() : '';
+    if (!currency) {
+      log('trackAdRevenue: currency is blank; ignored');
+      return;
+    }
+    const network = typeof revenue.network === 'string' && revenue.network.trim() ? revenue.network.trim() : 'admob';
+    const format = typeof revenue.format === 'string' ? revenue.format.trim() : '';
+    quiet(() =>
+      Native.trackAdRevenue(
+        value,
+        currency,
+        adRevenuePrecision(revenue.precision),
+        network,
+        format,
+        revenue.adUnitId?.trim() || null,
+        revenue.placement?.trim() || null,
+      ),
+    );
   },
 
   // --- push ---------------------------------------------------------------------------------------------------

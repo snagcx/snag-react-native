@@ -1,3 +1,12 @@
+## Unreleased
+
+* Ad revenue: `Snag.trackAdRevenue({ value, currency, precision?, network?, format, adUnitId?, placement? })` records
+  what one ad impression earned (reserved event `snag_ad_revenue`), so the dashboard shows ad revenue next to
+  subscriptions and in-app purchases. Takes react-native-google-mobile-ads' `PAID` event values as they are (numeric
+  `precision` included); numbers are sent as plain decimal strings so fractions of a cent survive. New
+  `SnagAdRevenue` and `SnagAdRevenuePrecision` types. Needs the native iOS and Android SDKs with `trackAdRevenue`
+  (run `npm run sync-native`).
+
 ## 0.1.0
 
 * First release. Bridges the native Snag iOS (0.1.0) and Android (0.1.0) SDKs for React Native and Expo, with the

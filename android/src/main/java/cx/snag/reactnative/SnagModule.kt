@@ -3,6 +3,7 @@ package cx.snag.reactnative
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.graphics.Color
+import cx.snag.AdRevenuePrecision
 import cx.snag.Snag
 import cx.snag.SnagAttributionProvider
 import cx.snag.SnagCancelFlowResult
@@ -157,6 +158,21 @@ class SnagModule : Module() {
     }
 
     Function("purchaseRestored") { productId: String? -> Snag.purchaseRestored(productId) }
+
+    // --- ad revenue -------------------------------------------------------------------------------------------
+
+    // The JS side already checked `value` (a plain decimal string > 0) and `currency`; the native SDK queues the
+    // reserved `snag_ad_revenue` event.
+    Function("trackAdRevenue") { value: String, currency: String, precision: String, network: String, format: String,
+                                 adUnitId: String?, placement: String? ->
+      val amount = value.toBigDecimalOrNull()
+      if (amount == null) {
+        android.util.Log.w("Snag", "Snag.trackAdRevenue: couldn't read value '$value'; ignored")
+      } else {
+        val p = AdRevenuePrecision.entries.firstOrNull { it.wireValue == precision } ?: AdRevenuePrecision.UNKNOWN
+        Snag.trackAdRevenue(amount, currency, p, network, format, adUnitId, placement)
+      }
+    }
 
     // --- attribution ------------------------------------------------------------------------------------------
 

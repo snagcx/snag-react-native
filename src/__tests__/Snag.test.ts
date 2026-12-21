@@ -15,6 +15,7 @@ const mockNative = {
   paywallClosed: jest.fn(),
   purchaseRestored: jest.fn(),
   setAttribution: jest.fn(),
+  trackAdRevenue: jest.fn(),
   setPushToken: jest.fn(),
   handleNotification: jest.fn(async () => true),
   handleRemoteMessage: jest.fn(async () => true),
@@ -44,7 +45,7 @@ jest.mock('../SnagNativeModule', () => ({
   },
 }));
 
-import Snag, { parseColor } from '../index';
+import Snag, { adRevenueValue, parseColor } from '../index';
 
 function emit(name: string, event: unknown) {
   (listeners[name] ?? []).forEach((l) => l(event));
@@ -126,6 +127,52 @@ describe('product analytics', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     expect(() => Snag.screen('Home')).not.toThrow();
     expect(warn).toHaveBeenCalledWith('[Snag]', 'not configured');
+    warn.mockRestore();
+  });
+});
+
+describe('ad revenue', () => {
+  it('formats values as plain decimal strings', () => {
+    expect(adRevenueValue(1234 / 1e6)).toBe('0.001234');
+    expect(adRevenueValue(0.000012)).toBe('0.000012');
+    expect(adRevenueValue(1.2e-7)).toBe('0.00000012');
+    expect(adRevenueValue(2.5)).toBe('2.5');
+    expect(adRevenueValue(3)).toBe('3');
+    expect(adRevenueValue('0.000123000')).toBe('0.000123');
+    expect(adRevenueValue('00.5')).toBe('0.5');
+    expect(adRevenueValue(0)).toBeNull();
+    expect(adRevenueValue(-1)).toBeNull();
+    expect(adRevenueValue(NaN)).toBeNull();
+    expect(adRevenueValue(1e-11)).toBeNull();
+    expect(adRevenueValue('1e-5')).toBeNull();
+    expect(adRevenueValue('0.000')).toBeNull();
+  });
+
+  it('forwards to native with defaults and AdMob precision mapped', () => {
+    Snag.trackAdRevenue({ value: 0.001234, currency: 'usd', precision: 3, format: 'rewarded', adUnitId: 'ca-app-pub-1/2' });
+    Snag.trackAdRevenue({
+      value: '0.5',
+      currency: 'EUR',
+      precision: 'publisher_provided',
+      network: 'applovin',
+      format: 'banner',
+      placement: 'home',
+    });
+    Snag.trackAdRevenue({ value: 0.01, currency: 'USD', format: 'interstitial', adUnitId: '' });
+    expect(mockNative.trackAdRevenue.mock.calls).toEqual([
+      ['0.001234', 'USD', 'precise', 'admob', 'rewarded', 'ca-app-pub-1/2', null],
+      ['0.5', 'EUR', 'publisher_provided', 'applovin', 'banner', null, 'home'],
+      ['0.01', 'USD', 'unknown', 'admob', 'interstitial', null, null],
+    ]);
+  });
+
+  it('ignores a zero value or blank currency without throwing', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => Snag.trackAdRevenue({ value: 0, currency: 'USD', format: 'banner' })).not.toThrow();
+    expect(() => Snag.trackAdRevenue({ value: 0.1, currency: ' ', format: 'banner' })).not.toThrow();
+    expect(() => Snag.trackAdRevenue(null as never)).not.toThrow();
+    expect(mockNative.trackAdRevenue).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(3);
     warn.mockRestore();
   });
 });

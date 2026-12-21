@@ -42,6 +42,33 @@ export interface SnagOptions {
  */
 export type SnagAttributionProvider = 'appsflyer' | 'adjust' | 'branch' | 'custom';
 
+/**
+ * How exact an ad impression's revenue is (`Snag.trackAdRevenue`), as AdMob reports it. `trackAdRevenue` also takes
+ * AdMob's numeric precision (react-native-google-mobile-ads `RevenuePrecisions`: 0 unknown, 1 estimated,
+ * 2 publisher provided, 3 precise).
+ */
+export type SnagAdRevenuePrecision = 'estimated' | 'publisher_provided' | 'precise' | 'unknown';
+
+/** One ad impression's revenue, for `Snag.trackAdRevenue`. */
+export interface SnagAdRevenue {
+  /**
+   * What the impression earned, in major units of `currency` (e.g. `0.000123` USD; not micros). A string is sent as
+   * is; a number is formatted to at most 10 decimal places.
+   */
+  value: number | string;
+  /** ISO 4217 code, e.g. `USD`. Snag converts to USD. */
+  currency: string;
+  /** Default `unknown`. */
+  precision?: SnagAdRevenuePrecision | number;
+  /** The ad network. Default `admob`. */
+  network?: string;
+  /** `rewarded`, `interstitial`, `banner`, `app_open`, `native`, `rewarded_interstitial`, or your own. */
+  format: string;
+  adUnitId?: string;
+  /** Where in the app the ad was shown, e.g. `extra_life`. */
+  placement?: string;
+}
+
 /** How a paywall was closed (`Snag.paywallClosed`). */
 export type SnagPaywallOutcome = 'purchased' | 'dismissed' | 'restored';
 

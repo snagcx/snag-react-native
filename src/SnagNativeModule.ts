@@ -1,6 +1,7 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
 import type {
+  SnagAdRevenuePrecision,
   SnagAttributionProvider,
   SnagCancelFlowResult,
   SnagJSONValue,
@@ -82,6 +83,17 @@ export declare class SnagNativeModule extends NativeModule<NativeEvents> {
   purchaseRestored(productId: string | null): void;
 
   setAttribution(data: Record<string, SnagJSONValue>, provider: SnagAttributionProvider): void;
+
+  /** `value`: a plain decimal string in major units (JS already checked it's > 0). */
+  trackAdRevenue(
+    value: string,
+    currency: string,
+    precision: SnagAdRevenuePrecision,
+    network: string,
+    format: string,
+    adUnitId: string | null,
+    placement: string | null,
+  ): void;
 
   setPushToken(token: string): void;
   handleNotification(data: Record<string, unknown>): Promise<boolean>;

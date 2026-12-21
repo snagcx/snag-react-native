@@ -175,6 +175,31 @@ Each session start (launch, or return after 30+ minutes) records `app_opened` wi
 Every event, `track()` included, carries the app version (without the build number) and a session id. Purchases
 themselves come from the App Store and Google Play, not from these calls.
 
+### Ad revenue (AdMob)
+
+Report what each ad impression earned, so the dashboard shows ad revenue next to subscriptions and in-app purchases
+(total and daily revenue, per-user value, and revenue by acquisition source). First turn on impression-level ad
+revenue in AdMob (**Settings → Impression-level ad revenue**), or AdMob never sends paid events. Then forward them
+from [react-native-google-mobile-ads](https://docs.page/invertase/react-native-google-mobile-ads):
+
+```ts
+import { AdEventType, RewardedAd } from 'react-native-google-mobile-ads';
+
+const rewarded = RewardedAd.createForAdRequest(adUnitId);
+rewarded.addAdEventListener(AdEventType.PAID, ({ value, currency, precision }) => {
+  Snag.trackAdRevenue({ value, currency, precision, format: 'rewarded', adUnitId, placement: 'extra_life' });
+});
+
+// Banners: <BannerAd unitId={bannerId} size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+//   onPaid={({ value, currency, precision }) => Snag.trackAdRevenue({ value, currency, precision, format: 'banner', adUnitId: bannerId })} />
+```
+
+`value` is in major units of `currency` (e.g. `0.000123`, not micros); it's sent as a plain decimal string, and Snag
+converts the currency to USD. `precision` takes AdMob's number as is, or `'estimated'`, `'publisher_provided'`,
+`'precise'` or `'unknown'` (the default). `format` is `rewarded`, `interstitial`, `banner`, `app_open`, `native`,
+`rewarded_interstitial` or your own; `network` defaults to `admob`. Calls with a value of zero or less, or no
+currency, are ignored with a warning.
+
 ### Attribution from AppsFlyer, Adjust or Branch
 
 Pass your attribution provider's result to Snag so the dashboard can show which ad network and campaign brought
