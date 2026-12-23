@@ -170,8 +170,13 @@ public final class SnagModule: Module {
         }
 
         /// The cached JSON value, or null when the key isn't cached.
+        // Objects and arrays only, as on Android. The type is checked through `Snag.flags` first (it records no
+        // exposure), so a value JS never gets records none.
         Function("configJson") { (key: String) -> Any? in
-            Snag.config(key)?.plain
+            switch Snag.flags[key] {
+            case .object?, .array?: return Snag.config(key)?.plain
+            default: return nil
+            }
         }
 
         Function("flagVariant") { (key: String) -> String? in

@@ -287,7 +287,6 @@ before `configure` runs.
 | Purchase handler `signature` | set for promotional offers | always null |
 | Referral invites on a fresh install | type the code (or open the app via `ios_open_url`) | claimed from the Play Install Referrer |
 | `referrals.redeem` of an `offer_code` | App Store redeem page | Google Play redeem page |
-| `config(key)` with no default | any JSON value | `json` flags (objects and arrays) only |
 
 `shouldShowInAppMessage` from the native SDKs isn't bridged: the native SDKs need an immediate answer, and a call
 into JavaScript can't give one. Use `setInAppMessagesPaused` instead.

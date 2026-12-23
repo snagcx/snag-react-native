@@ -237,8 +237,7 @@ function readFlag<T>(f: () => T, fallback: T): T {
  * Remote config, synchronous and never throwing. With a default, returns the cached value when its JSON type matches
  * the default's, else the default: a string default reads `string` flags, a boolean default `bool` flags, and a
  * number default any JSON number (`3` stays `3`, `2.5` stays `2.5`). Without a default, returns the cached JSON value,
- * or undefined when the key isn't cached (on Android only objects and arrays are returned, as the native
- * `configJson`).
+ * an object or array (a `json` flag), or undefined when the key isn't cached or holds anything else.
  */
 function config(key: string, defaultValue: string): string;
 function config(key: string, defaultValue: number): number;
