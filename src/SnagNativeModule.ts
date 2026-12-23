@@ -53,6 +53,7 @@ export type NativeEvents = {
   onPaywallRequested(event: { placement: string | null }): void;
   onPurchaseRequested(event: { requestId: string; purchase: SnagOfferPurchase }): void;
   onCustomRewardRequested(event: { reward: SnagReferralReward }): void;
+  onFlagsChanged(event: { flags: Record<string, unknown> }): void;
 };
 
 export declare class SnagNativeModule extends NativeModule<NativeEvents> {
@@ -94,6 +95,16 @@ export declare class SnagNativeModule extends NativeModule<NativeEvents> {
     adUnitId: string | null,
     placement: string | null,
   ): void;
+
+  flag(key: string, defaultValue: boolean): boolean;
+  configString(key: string, defaultValue: string): string;
+  configNumber(key: string, defaultValue: number): number;
+  configBool(key: string, defaultValue: boolean): boolean;
+  /** The cached JSON value, or null (or undefined) when the key isn't cached. */
+  configJson(key: string): unknown;
+  flagVariant(key: string): string | null;
+  flags(): Record<string, unknown>;
+  refreshFlags(): Promise<Record<string, unknown>>;
 
   setPushToken(token: string): void;
   handleNotification(data: Record<string, unknown>): Promise<boolean>;

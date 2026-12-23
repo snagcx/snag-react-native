@@ -200,6 +200,31 @@ converts the currency to USD. `precision` takes AdMob's number as is, or `'estim
 `rewarded_interstitial` or your own; `network` defaults to `admob`. Calls with a value of zero or less, or no
 currency, are ignored with a warning.
 
+### Feature flags and remote config
+
+Create flags in the dashboard; a `bool` flag is a feature flag, `string`, `number` and `json` flags are remote
+config. Reads are synchronous: they come from the native SDK's on-device cache of the last fetch (kept across
+launches), never block and never throw. Before the first fetch ever completes, for unknown keys, and when the cached
+value's type doesn't match the default's, they return the default.
+
+```ts
+if (Snag.flag('new_onboarding', false)) showNewOnboarding();
+
+const title = Snag.config('paywall_copy', 'Start your free trial'); // string
+const freeLessons = Snag.config('free_lessons', 3);                // number: any JSON number
+const plans = Snag.config('paywall_plans') as Plan[] | undefined;  // JSON, undefined when not cached
+const variant = Snag.flagVariant('paywall_copy');                  // 'v2', 'override', … or null
+
+const sub = Snag.addFlagsListener((flags) => setTitle(String(flags.paywall_copy ?? title)));
+await Snag.refreshFlags(); // fetch now; resolves with every value
+sub.remove();
+```
+
+Snag fetches when a session opens, after `identify` and `logout` (the old user's values are cleared first), and on
+foreground once the server's refresh interval has passed. The first read of each cached key per session records
+`snag_flag_exposed` with the variant, so experiments can group by it; `Snag.flags()` (every value) doesn't. Listeners
+are called when a fetch changes the values, not for the values loaded at launch.
+
 ### Attribution from AppsFlyer, Adjust or Branch
 
 Pass your attribution provider's result to Snag so the dashboard can show which ad network and campaign brought
@@ -262,6 +287,7 @@ before `configure` runs.
 | Purchase handler `signature` | set for promotional offers | always null |
 | Referral invites on a fresh install | type the code (or open the app via `ios_open_url`) | claimed from the Play Install Referrer |
 | `referrals.redeem` of an `offer_code` | App Store redeem page | Google Play redeem page |
+| `config(key)` with no default | any JSON value | `json` flags (objects and arrays) only |
 
 `shouldShowInAppMessage` from the native SDKs isn't bridged: the native SDKs need an immediate answer, and a call
 into JavaScript can't give one. Use `setInAppMessagesPaused` instead.

@@ -66,7 +66,17 @@ public enum Snag {
     /// it's required when identity verification is on (Settings → Security). Anonymous history is merged in.
     public static func identify(userId: String, userHash: String? = nil, traits: SnagTraits? = nil,
                                 completion: (@MainActor @Sendable (Result<SnagUser, Error>) -> Void)? = nil) {
+        // Switching from another identified user: drop their flags now, so no read after this call sees them, and
+        // apply no fetch until the switch is done. The first identify after an anonymous session keeps the values:
+        // the anonymous profile merges into this user, and the refetch replaces them.
+        let c = current
+        let switching = c.map { $0.storage.userId.map { $0 != userId } ?? false } ?? false
+        if switching { c?.flags.beginUserChange() }
         run(completion) { core in
+            defer {
+                if switching { c?.flags.endUserChange() }
+                Task { _ = try? await core.flags.refresh() } // flags for the identified user
+            }
             let user = try await core.session.identify(userId: userId, userHash: userHash, traits: traits)
             await core.realtime.restart() // reconnect as the identified user
             return user
@@ -85,7 +95,15 @@ public enum Snag {
 
     /// Call when the user logs out: sends queued events, stops push to this user, and starts a new anonymous user.
     public static func logout(completion: (@MainActor @Sendable (Result<Void, Error>) -> Void)? = nil) {
-        run(completion) { try await $0.logout() }
+        let c = current
+        c?.flags.beginUserChange()
+        run(completion) { core in
+            defer {
+                c?.flags.endUserChange()
+                Task { _ = try? await core.flags.refresh() } // flags for the new anonymous user
+            }
+            try await core.logout()
+        }
     }
 
     /// The current user from the last session response (nil until the first session opens).
@@ -178,7 +196,7 @@ public enum Snag {
         return nil
     }
 
-    private static func run<T: Sendable>(_ completion: (@MainActor @Sendable (Result<T, Error>) -> Void)?,
+    static func run<T: Sendable>(_ completion: (@MainActor @Sendable (Result<T, Error>) -> Void)?,
                                          _ body: @escaping @Sendable (SnagCore) async throws -> T) {
         guard let c = requireCore() else {
             Task { @MainActor in completion?(.failure(SnagError.notConfigured)) }
@@ -209,6 +227,8 @@ final class SnagCore: @unchecked Sendable {
     let purchases: PurchaseObserver
     let appleAds: AppleAdsAttribution
     let attribution: AttributionReporter
+    /// Feature flags and remote config (`GET /v1/sdk/flags`).
+    let flags: FeatureFlags
     /// SKAN / AdAttributionKit conversion values (nil when `SnagOptions.conversionValues` is off).
     let conversions: ConversionValueEngine?
     /// A session opened during this launch (for SnagAds).
@@ -282,6 +302,7 @@ final class SnagCore: @unchecked Sendable {
                                                                                     lastFine: w0?.fine ?? 0, lastCoarse: w0?.coarse ?? .low)
                                        })
         attribution = AttributionReporter(api: api, session: session, storage: storage)
+        flags = FeatureFlags(api: api, session: session, storage: storage)
         api.reauthenticate = { [weak self] in
             guard let self else { throw SnagError.notConfigured }
             return try await self.session.reauthenticate()
@@ -293,6 +314,10 @@ final class SnagCore: @unchecked Sendable {
             c.nextCheck = self.api.gate.now().addingTimeInterval(checkAgainIn)
             self.apply(c)
         }
+        let sid = sessionId
+        flags.sessionId = { sid.get() }
+        flags.record = { [weak self] name, props in self?.record(name, props) }
+        flags.onChange = { values in Snag.notifyFlagListeners(values) }
     }
 
     struct ConfigResponse: Decodable {
@@ -424,6 +449,7 @@ final class SnagCore: @unchecked Sendable {
             Task { await self.refreshConfig() }
             // Re-open the session after a long background stint: counts a session and refreshes unread state.
             if let last = self.lastOpen.get(), Date().timeIntervalSince(last) < 30 * 60 {
+                Task { await self.flags.refreshIfDue() }
                 Task { await self.startRealtimeIfForeground(); await self.inApp.refresh() }
                 return
             }
@@ -482,6 +508,8 @@ final class SnagCore: @unchecked Sendable {
         do {
             try await session.open(traits: nil)
             lastOpen.set(Date())
+            let flags = self.flags
+            Task { _ = try? await flags.refresh() }
             if let token = storage.pushToken { await registerPush(token) }
             await queue.flush()
             await MainActor.run { InAppPresenterInstaller.install(on: self) }

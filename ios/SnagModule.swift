@@ -9,15 +9,32 @@ public final class SnagModule: Module {
     private let referralGrants = ReferralGrants()
     private var handlers = (deepLink: false, paywall: false, notificationOpened: false, purchase: false,
                             customReward: false)
+    /// The native flags listener, registered while JS listens to `onFlagsChanged`.
+    private var flagsListener: SnagFlagsListener?
 
     public func definition() -> ModuleDefinition {
         Name("Snag")
 
         Events("onUserChange", "onUnreadCountChange", "onNotificationOpened", "onDeepLink", "onPaywallRequested",
-               "onPurchaseRequested", "onCustomRewardRequested")
+               "onPurchaseRequested", "onCustomRewardRequested", "onFlagsChanged")
 
         OnDestroy {
             purchases.cancelAll()
+            flagsListener?.cancel()
+            flagsListener = nil
+        }
+
+        // One native listener while JS has any `onFlagsChanged` listener (the native SDK keeps it across configure).
+        OnStartObserving("onFlagsChanged") {
+            self.flagsListener?.cancel()
+            self.flagsListener = Snag.onFlagsChanged { [weak self] flags in
+                self?.sendEvent("onFlagsChanged", ["flags": flags.mapValues(\.plain)])
+            }
+        }
+
+        OnStopObserving("onFlagsChanged") {
+            self.flagsListener?.cancel()
+            self.flagsListener = nil
         }
 
         // MARK: Setup
@@ -128,6 +145,45 @@ public final class SnagModule: Module {
             }
             Snag.trackAdRevenue(value: amount, currency: currency, precision: p, network: network, format: format,
                                 adUnitId: adUnitId, placement: placement)
+        }
+
+        // MARK: Feature flags and remote config
+
+        // Synchronous reads from the native cache; the native SDK records `snag_flag_exposed`. JS picks the typed
+        // `config` call from its default's type; JS numbers are doubles, and an integral Double reaches JS as an
+        // integer.
+
+        Function("flag") { (key: String, defaultValue: Bool) -> Bool in
+            Snag.flag(key, default: defaultValue)
+        }
+
+        Function("configString") { (key: String, defaultValue: String) -> String in
+            Snag.config(key, default: defaultValue)
+        }
+
+        Function("configNumber") { (key: String, defaultValue: Double) -> Double in
+            Snag.config(key, default: defaultValue)
+        }
+
+        Function("configBool") { (key: String, defaultValue: Bool) -> Bool in
+            Snag.config(key, default: defaultValue)
+        }
+
+        /// The cached JSON value, or null when the key isn't cached.
+        Function("configJson") { (key: String) -> Any? in
+            Snag.config(key)?.plain
+        }
+
+        Function("flagVariant") { (key: String) -> String? in
+            Snag.flagVariant(key)
+        }
+
+        Function("flags") { () -> [String: Any?] in
+            Snag.flags.mapValues(\.plain)
+        }
+
+        AsyncFunction("refreshFlags") { () async throws -> [String: Any?] in
+            try await awaitNative { done in Snag.refreshFlags(completion: done) }.mapValues(\.plain)
         }
 
         // MARK: Attribution

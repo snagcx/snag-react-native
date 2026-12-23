@@ -223,6 +223,43 @@ function isSnagNotification(data: Record<string, unknown> | null | undefined): b
   return data != null && Object.prototype.hasOwnProperty.call(data, 'snag');
 }
 
+/** A flag read: never throws (errors are logged and give the fallback). */
+function readFlag<T>(f: () => T, fallback: T): T {
+  try {
+    return f();
+  } catch (e) {
+    log(e);
+    return fallback;
+  }
+}
+
+/**
+ * Remote config, synchronous and never throwing. With a default, returns the cached value when its JSON type matches
+ * the default's, else the default: a string default reads `string` flags, a boolean default `bool` flags, and a
+ * number default any JSON number (`3` stays `3`, `2.5` stays `2.5`). Without a default, returns the cached JSON value,
+ * or undefined when the key isn't cached (on Android only objects and arrays are returned, as the native
+ * `configJson`).
+ */
+function config(key: string, defaultValue: string): string;
+function config(key: string, defaultValue: number): number;
+function config(key: string, defaultValue: boolean): boolean;
+function config(key: string): unknown | undefined;
+function config(key: string, defaultValue?: string | number | boolean): unknown {
+  switch (typeof defaultValue) {
+    case 'undefined':
+      return readFlag(() => Native.configJson(key) ?? undefined, undefined);
+    case 'string':
+      return readFlag(() => Native.configString(key, defaultValue), defaultValue);
+    case 'number':
+      return readFlag(() => Native.configNumber(key, defaultValue), defaultValue);
+    case 'boolean':
+      return readFlag(() => Native.configBool(key, defaultValue), defaultValue);
+    default:
+      log(`config('${key}'): the default must be a string, number or boolean; leave it out for JSON values`);
+      return defaultValue ?? undefined;
+  }
+}
+
 /**
  * Referrals: the user's invite link, invite codes and rewards (dashboard: Acquire → Referrals). Reached through
  * `Snag.referrals`.
@@ -511,6 +548,66 @@ const Snag = {
         revenue.placement?.trim() || null,
       ),
     );
+  },
+
+  // --- feature flags and remote config ----------------------------------------------------------------------
+  // Values come from the native SDK's on-device cache of the last fetch (persisted across launches), so reads are
+  // synchronous, never block and never throw. Before the first fetch ever completes, and for unknown keys, they
+  // return the default. Snag fetches when a session opens, after `identify` and `logout`, and on foreground once the
+  // server's refresh interval has passed. The first read of each key per session that returns a cached value records
+  // `snag_flag_exposed` with its variant, so experiments can group by it.
+
+  /**
+   * A feature flag: the cached value when it's a boolean, else `defaultValue`.
+   *
+   * ```ts
+   * if (Snag.flag('new_onboarding', false)) showNewOnboarding();
+   * ```
+   */
+  flag(key: string, defaultValue: boolean): boolean {
+    return readFlag(() => Native.flag(key, defaultValue), defaultValue);
+  },
+
+  /**
+   * A remote config value; see {@link config}. The default's type picks the flag type to read.
+   *
+   * ```ts
+   * const title = Snag.config('paywall_copy', 'Start your free trial');
+   * const freeLessons = Snag.config('free_lessons', 3);
+   * const plans = Snag.config('paywall_plans') as Plan[] | undefined;
+   * ```
+   */
+  config,
+
+  /** The variant the user was served for `key` (`'on'`, `'v2'`, `'override'`, …), or null when it isn't cached. */
+  flagVariant(key: string): string | null {
+    return readFlag(() => Native.flagVariant(key) ?? null, null);
+  },
+
+  /** Every cached flag and config value by key. Doesn't record exposures. Empty before the first fetch. */
+  flags(): Record<string, unknown> {
+    return readFlag(() => Native.flags() ?? {}, {});
+  },
+
+  /**
+   * Fetches the flags now and resolves with every value. On failure it rejects with a {@link SnagError} and the
+   * cached values stay in place.
+   */
+  refreshFlags(): Promise<Record<string, unknown>> {
+    return Native.refreshFlags();
+  },
+
+  /**
+   * Called with every value whenever a fetch changes them (including the first fetch after install or a user
+   * change), not for the values loaded from the device at launch.
+   *
+   * ```ts
+   * const sub = Snag.addFlagsListener((flags) => setPaywallCopy(flags.paywall_copy));
+   * sub.remove();
+   * ```
+   */
+  addFlagsListener(listener: (flags: Record<string, unknown>) => void): SnagSubscription {
+    return Native.addListener('onFlagsChanged', ({ flags }) => listener(flags));
   },
 
   // --- push ---------------------------------------------------------------------------------------------------

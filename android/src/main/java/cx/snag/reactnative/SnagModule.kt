@@ -41,7 +41,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.Closeable
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -59,6 +61,9 @@ class SnagModule : Module() {
   /** Custom referral rewards JS already granted; the native `onCustomReward` answers true for these. */
   private val referralGrants: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+  /** The native flags listener, registered while JS listens to `onFlagsChanged`. */
+  private var flagsListener: Closeable? = null
+
   /** A Snag notification tap that launched the app before JS called configure. */
   private var pendingIntent: Intent? = null
 
@@ -69,7 +74,7 @@ class SnagModule : Module() {
     Name("Snag")
 
     Events("onUserChange", "onUnreadCountChange", "onNotificationOpened", "onDeepLink", "onPaywallRequested",
-      "onPurchaseRequested", "onCustomRewardRequested")
+      "onPurchaseRequested", "onCustomRewardRequested", "onFlagsChanged")
 
     OnNewIntent { intent -> routeNotificationIntent(intent) }
 
@@ -80,6 +85,19 @@ class SnagModule : Module() {
       referralGrants.clear()
       pendingPurchases.values.forEach { it.complete(false) }
       pendingPurchases.clear()
+      flagsListener?.close()
+      flagsListener = null
+    }
+
+    // One native listener while JS has any `onFlagsChanged` listener (the native SDK keeps it across configure).
+    OnStartObserving("onFlagsChanged") {
+      flagsListener?.close()
+      flagsListener = Snag.addFlagsListener { flags -> sendEvent("onFlagsChanged", mapOf("flags" to flagsToJs(flags))) }
+    }
+
+    OnStopObserving("onFlagsChanged") {
+      flagsListener?.close()
+      flagsListener = null
     }
 
     // --- setup ------------------------------------------------------------------------------------------------
@@ -172,6 +190,30 @@ class SnagModule : Module() {
         val p = AdRevenuePrecision.entries.firstOrNull { it.wireValue == precision } ?: AdRevenuePrecision.UNKNOWN
         Snag.trackAdRevenue(amount, currency, p, network, format, adUnitId, placement)
       }
+    }
+
+    // --- feature flags and remote config ----------------------------------------------------------------------
+
+    // Synchronous reads from the native cache; the native SDK records `snag_flag_exposed`. JS picks the typed
+    // `config` call from its default's type; JS numbers are doubles, and an integral Double reaches JS as an integer.
+
+    Function("flag") { key: String, defaultValue: Boolean -> Snag.flag(key, defaultValue) }
+
+    Function("configString") { key: String, defaultValue: String -> Snag.config(key, defaultValue) }
+
+    Function("configNumber") { key: String, defaultValue: Double -> Snag.config(key, defaultValue) }
+
+    Function("configBool") { key: String, defaultValue: Boolean -> Snag.config(key, defaultValue) }
+
+    // A `json` value (object or array) as plain maps and lists, or null.
+    Function("configJson") { key: String -> jsonToJs(Snag.configJson(key)) }
+
+    Function("flagVariant") { key: String -> Snag.flagVariant(key) }
+
+    Function("flags") { flagsToJs(Snag.flags()) }
+
+    AsyncFunction("refreshFlags") Coroutine { ->
+      flagsToJs(await<Map<String, Any?>> { Snag.refreshFlags(it) })
     }
 
     // --- attribution ------------------------------------------------------------------------------------------
@@ -476,6 +518,16 @@ private fun normalize(v: Any?): Any? = when (v) {
   is Float -> normalize(v.toDouble())
   is Map<*, *> -> v.entries.associate { (k, value) -> k.toString() to normalize(value) }
   is List<*> -> v.map { normalize(it) }
+  else -> v
+}
+
+private fun flagsToJs(flags: Map<String, Any?>): Map<String, Any?> = flags.mapValues { jsonToJs(it.value) }
+
+/** org.json objects and arrays (as the native flag API returns them) → maps and lists the bridge can pass. */
+private fun jsonToJs(v: Any?): Any? = when (v) {
+  null, JSONObject.NULL -> null
+  is JSONObject -> v.keys().asSequence().associateWith { jsonToJs(v.opt(it)) }
+  is JSONArray -> (0 until v.length()).map { jsonToJs(v.opt(it)) }
   else -> v
 }
 

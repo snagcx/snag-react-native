@@ -31,6 +31,14 @@ const mockNative = {
   redeemReferralReward: jest.fn(async () => true),
   markReferralRewardShown: jest.fn(),
   unreadCount: jest.fn(() => 3),
+  flag: jest.fn((_key: string, d: boolean) => d),
+  configString: jest.fn((_key: string, d: string) => d),
+  configNumber: jest.fn((_key: string, d: number) => d),
+  configBool: jest.fn((_key: string, d: boolean) => d),
+  configJson: jest.fn((_key: string): unknown => null),
+  flagVariant: jest.fn((_key: string): string | null => null),
+  flags: jest.fn((): Record<string, unknown> => ({})),
+  refreshFlags: jest.fn(async (): Promise<Record<string, unknown>> => ({ a: true })),
   addListener: jest.fn((name: string, fn: Listener) => {
     (listeners[name] ??= []).push(fn);
     return { remove: () => (listeners[name] = listeners[name].filter((l) => l !== fn)) };
@@ -434,5 +442,98 @@ describe('referrals', () => {
     await flushPromises();
     expect(mockNative.presentReferralSheet).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe('feature flags and remote config', () => {
+  it('reads a flag synchronously with its default', () => {
+    mockNative.flag.mockReturnValueOnce(true);
+    expect(Snag.flag('new_onboarding', false)).toBe(true);
+    expect(mockNative.flag).toHaveBeenCalledWith('new_onboarding', false);
+  });
+
+  it('picks the native config call from the type of the default', () => {
+    mockNative.configString.mockReturnValueOnce('Start your free week');
+    expect(Snag.config('paywall_copy', 'Start your free trial')).toBe('Start your free week');
+    expect(mockNative.configString).toHaveBeenCalledWith('paywall_copy', 'Start your free trial');
+
+    mockNative.configNumber.mockReturnValueOnce(5);
+    expect(Snag.config('free_lessons', 3)).toBe(5);
+    expect(mockNative.configNumber).toHaveBeenCalledWith('free_lessons', 3);
+
+    mockNative.configNumber.mockReturnValueOnce(0.25);
+    expect(Snag.config('discount', 0)).toBe(0.25);
+
+    mockNative.configBool.mockReturnValueOnce(true);
+    expect(Snag.config('show_banner', false)).toBe(true);
+    expect(mockNative.configBool).toHaveBeenCalledWith('show_banner', false);
+
+    expect(mockNative.configJson).not.toHaveBeenCalled();
+    expect(mockNative.flag).not.toHaveBeenCalled();
+  });
+
+  it('returns JSON config without a default, and undefined when the key is missing', () => {
+    mockNative.configJson.mockReturnValueOnce({ plans: ['monthly', 'annual'] });
+    expect(Snag.config('paywall_plans')).toEqual({ plans: ['monthly', 'annual'] });
+    expect(mockNative.configJson).toHaveBeenCalledWith('paywall_plans');
+
+    mockNative.configJson.mockReturnValueOnce(null);
+    expect(Snag.config('missing')).toBeUndefined();
+    mockNative.configJson.mockReturnValueOnce(undefined);
+    expect(Snag.config('missing')).toBeUndefined();
+  });
+
+  it('never throws from reads: native errors give the default', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockNative.configNumber.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    expect(Snag.config('free_lessons', 3)).toBe(3);
+    mockNative.flag.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    expect(Snag.flag('x', true)).toBe(true);
+    mockNative.configJson.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    expect(Snag.config('x')).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it('returns the variant, or null', () => {
+    mockNative.flagVariant.mockReturnValueOnce('v2');
+    expect(Snag.flagVariant('paywall_copy')).toBe('v2');
+    expect(Snag.flagVariant('missing')).toBeNull();
+  });
+
+  it('returns every value', () => {
+    mockNative.flags.mockReturnValueOnce({ new_onboarding: true, free_lessons: 3 });
+    expect(Snag.flags()).toEqual({ new_onboarding: true, free_lessons: 3 });
+  });
+
+  it('refreshes asynchronously', async () => {
+    await expect(Snag.refreshFlags()).resolves.toEqual({ a: true });
+    expect(mockNative.refreshFlags).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds and removes flags listeners', () => {
+    const a = jest.fn();
+    const b = jest.fn();
+    const subA = Snag.addFlagsListener(a);
+    const subB = Snag.addFlagsListener(b);
+    expect(mockNative.addListener).toHaveBeenCalledWith('onFlagsChanged', expect.any(Function));
+
+    emit('onFlagsChanged', { flags: { new_onboarding: true } });
+    expect(a).toHaveBeenCalledWith({ new_onboarding: true });
+    expect(b).toHaveBeenCalledWith({ new_onboarding: true });
+
+    subA.remove();
+    emit('onFlagsChanged', { flags: { new_onboarding: false } });
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(b).toHaveBeenLastCalledWith({ new_onboarding: false });
+
+    subB.remove();
+    emit('onFlagsChanged', { flags: {} });
+    expect(b).toHaveBeenCalledTimes(2);
   });
 });

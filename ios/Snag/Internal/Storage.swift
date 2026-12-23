@@ -34,6 +34,8 @@ protocol SnagStorage: AnyObject, Sendable {
     var installRegistered: Bool { get set }
     /// Conversion-value engine state.
     var conversionState: ConversionState? { get set }
+    /// The last `GET /v1/sdk/flags` response, served at launch before the first fetch. Cleared on a user change.
+    var flags: FlagsSnapshot? { get set }
     func userToken(for anonymousId: String) -> String?
     func setUserToken(_ token: String?, for anonymousId: String)
     func clearIdentity()
@@ -119,6 +121,13 @@ final class DefaultStorage: SnagStorage, @unchecked Sendable {
             else { defaults.removeObject(forKey: prefix + "skan_state") }
         }
     }
+    var flags: FlagsSnapshot? {
+        get { defaults.data(forKey: prefix + "flags").flatMap { try? JSONDecoder().decode(FlagsSnapshot.self, from: $0) } }
+        set {
+            if let v = newValue, let d = try? JSONEncoder().encode(v) { defaults.set(d, forKey: prefix + "flags") }
+            else { defaults.removeObject(forKey: prefix + "flags") }
+        }
+    }
 
     func userToken(for anonymousId: String) -> String? {
         var q = keychainQuery(anonymousId)
@@ -170,6 +179,7 @@ final class MemoryStorage: SnagStorage, @unchecked Sendable {
     var attributionIneligible = false
     var installRegistered = false
     var conversionState: ConversionState?
+    var flags: FlagsSnapshot?
     var tokens: [String: String] = [:]
     func userToken(for a: String) -> String? { tokens[a] }
     func setUserToken(_ t: String?, for a: String) { tokens[a] = t }

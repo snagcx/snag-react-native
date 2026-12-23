@@ -7,6 +7,12 @@
   `SnagAdRevenue` and `SnagAdRevenuePrecision` types. Needs the native iOS and Android SDKs with `trackAdRevenue`
   (run `npm run sync-native`).
 
+* Feature flags and remote config: `Snag.flag(key, default)`, `Snag.config(key, default)` (the default's type picks
+  string, number or boolean), `Snag.config(key)` for JSON values (undefined when not cached), `flagVariant(key)`,
+  `flags()`, `refreshFlags()` and `addFlagsListener(listener)`. Reads are synchronous and come from the native SDKs'
+  on-device cache; the native SDKs fetch at session start, after identify/logout and on foreground, and record
+  `snag_flag_exposed` on the first read of each key per session. Bundles the updated native iOS and Android SDKs.
+
 ## 0.1.0
 
 * First release. Bridges the native Snag iOS (0.1.0) and Android (0.1.0) SDKs for React Native and Expo, with the
