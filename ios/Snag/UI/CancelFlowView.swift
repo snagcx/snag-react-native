@@ -12,7 +12,8 @@ extension Snag {
         guard let core = current else { completion?(.dismissed); return }
         guard let host = presenter ?? topViewController() else { completion?(.dismissed); return }
         let settings = core.remoteSettings.get()
-        var vc: UIViewController?
+        // Weak: the hosting controller owns this view and its closure, so a strong capture never deallocated it.
+        weak var vc: UIViewController?
         let view = CancelFlowView(core: core) { result in
             vc?.dismiss(animated: true) {
                 if result == .chatting, let id = core.lastCancelConversation.get() { presentMessenger(conversationId: id) }

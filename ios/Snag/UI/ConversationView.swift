@@ -10,6 +10,8 @@ struct ConversationView: View {
     @State private var attachment: DraftAttachment?
     @State private var emailPrompt = ""
     @FocusState private var composerFocused: Bool
+    /// The oldest message on screen before a page of older ones loads, to scroll back to it.
+    @State private var oldestShown: String?
 
     init(store: ConversationStore, messenger: MessengerStore) {
         _store = StateObject(wrappedValue: store)
@@ -22,7 +24,8 @@ struct ConversationView: View {
                 ScrollView {
                     LazyVStack(spacing: 6) {
                         if store.hasMore {
-                            ProgressView().padding(8).task { await store.loadOlder() }
+                            // Keyed by the oldest message, so it loads the next page each time it's reached.
+                            ProgressView().padding(8).task(id: store.items.first?.id) { await store.loadOlder() }
                         }
                         if store.isNew && store.items.isEmpty { intro }
                         ForEach(Array(store.items.enumerated()), id: \.element.id) { index, item in
@@ -37,9 +40,17 @@ struct ConversationView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                 }
-                .onChange(of: store.items.count) { _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+                // Only when the newest item changes (a new message), not when older ones are added at the top:
+                // then the reader stays on the message they were looking at.
+                .onChange(of: store.items.last?.id) { _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+                .onChange(of: store.items.first?.id) { newFirst in
+                    if let old = oldestShown, old != newFirst, store.items.contains(where: { $0.id == old }) {
+                        proxy.scrollTo(old, anchor: .top)
+                    }
+                    oldestShown = newFirst
+                }
                 .onChange(of: store.agentTyping) { _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
-                .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+                .onAppear { oldestShown = store.items.first?.id; proxy.scrollTo("bottom", anchor: .bottom) }
                 .onTapGesture { composerFocused = false }
             }
             if let e = store.error, store.items.isEmpty {

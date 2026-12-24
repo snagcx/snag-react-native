@@ -47,7 +47,7 @@ public struct SnagUser: Codable, Equatable, Sendable {
 }
 
 /// Profile fields you can set with `identify(userId:traits:)` or `setTraits(_:)`.
-public struct SnagTraits: Encodable, Equatable, Sendable {
+public struct SnagTraits: Codable, Equatable, Sendable {
     public var email: String?
     public var name: String?
     public var phone: String?
@@ -61,6 +61,14 @@ public struct SnagTraits: Encodable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey { case email, name, phone, attributes, avatarUrl = "avatar_url" }
+
+    /// Non-finite numbers in `attributes` become null (see `JSONValue.sanitized()`).
+    var sanitized: SnagTraits {
+        guard let a = attributes else { return self }
+        var t = self
+        t.attributes = JSONValue.sanitized(a, what: "User attributes")
+        return t
+    }
 
     var isEmpty: Bool { email == nil && name == nil && phone == nil && avatarUrl == nil && (attributes ?? [:]).isEmpty }
 }

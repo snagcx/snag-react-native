@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'cx.snag.reactnative'
-version = '0.2.1'
+version = '0.2.2'
 
 // The native SDK (cx.snag:snag-android) ships inside this package until it's on Maven Central. The app resolves
 // this module's dependencies, so the repository is added to every project. Refresh it from ../../android-sdk with
@@ -21,7 +21,7 @@ android {
   defaultConfig {
     minSdkVersion 26 // the native Snag SDK's minimum
     versionCode 1
-    versionName '0.2.1'
+    versionName '0.2.2'
   }
   lintOptions {
     abortOnError false

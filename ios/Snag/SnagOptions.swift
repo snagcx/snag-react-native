@@ -14,7 +14,8 @@ public struct SnagOptions: Sendable {
     public var apnsSandbox: Bool?
     public var logLevel: SnagLogLevel
     /// Report App Store purchases (StoreKit 2 current entitlements and transaction updates) to Snag so subscription
-    /// state links to this user. Snag never finishes transactions. Default true.
+    /// state links to this user. Snag only finishes purchases it makes itself (`redeemOffer` without a
+    /// `purchaseHandler`). Default true.
     public var observePurchases: Bool
     /// Send this install's Apple Ads attribution token (AdServices) to Snag once, so Snag can show which campaign and
     /// keyword brought each user. No ATT prompt needed. Default true.

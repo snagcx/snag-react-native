@@ -19,4 +19,13 @@ enum Log {
     static func info(_ m: @autoclosure () -> String) { if level.get() <= .info { let s = m(); logger.info("\(s, privacy: .public)") } }
     static func warning(_ m: @autoclosure () -> String) { if level.get() <= .warning { let s = m(); logger.warning("\(s, privacy: .public)") } }
     static func error(_ m: @autoclosure () -> String) { if level.get() <= .error { let s = m(); logger.error("\(s, privacy: .public)") } }
+
+    /// For text the server sent back (it can echo user input): shown in Xcode while debugging, redacted ("<private>")
+    /// in device logs and sysdiagnoses.
+    static func warning(_ m: @autoclosure () -> String, serverMessage: String) {
+        if level.get() <= .warning { let s = m(); logger.warning("\(s, privacy: .public) \(serverMessage, privacy: .private)") }
+    }
+    static func error(_ m: @autoclosure () -> String, serverMessage: String) {
+        if level.get() <= .error { let s = m(); logger.error("\(s, privacy: .public) \(serverMessage, privacy: .private)") }
+    }
 }

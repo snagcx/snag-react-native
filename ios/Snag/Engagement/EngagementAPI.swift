@@ -34,24 +34,24 @@ struct EngagementAPI: Sendable {
 
     func report(_ messageId: String, _ type: String, buttonIndex: Int? = nil) async throws {
         try await session.ready()
-        try await api.sendVoid("POST", "sdk/inapp/\(messageId)/events", body: InAppEventBody(type: type, button_index: buttonIndex))
+        try await api.sendVoid("POST", "sdk/inapp/\(messageId.pathSegment)/events", body: InAppEventBody(type: type, button_index: buttonIndex))
     }
 
     func offer(_ id: String) async throws -> SnagOffer {
         try await session.ready()
-        let c: [String: JSONValue] = try await api.send("GET", "sdk/offers/\(id)")
+        let c: [String: JSONValue] = try await api.send("GET", "sdk/offers/\(id.pathSegment)")
         return SnagOffer(c)
     }
 
     func signature(offerId: String, appAccountToken: UUID?) async throws -> SnagOfferSignature {
         try await session.ready()
-        return try await api.send("POST", "sdk/offers/\(offerId)/signature",
+        return try await api.send("POST", "sdk/offers/\(offerId.pathSegment)/signature",
                                   body: SignatureBody(application_username: appAccountToken?.uuidString.lowercased() ?? ""))
     }
 
     func redeemed(offerId: String) async throws {
         try await session.ready()
-        try await api.sendVoid("POST", "sdk/offers/\(offerId)/redeemed")
+        try await api.sendVoid("POST", "sdk/offers/\(offerId.pathSegment)/redeemed")
     }
 
     func cancelFlow() async throws -> SnagCancelFlow {
@@ -96,24 +96,23 @@ struct EngagementAPI: Sendable {
 
     func searchArticles(_ q: String) async throws -> [SnagArticleSummary] {
         try await session.ready()
-        let enc = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
-        let r: ArticleList = try await api.send("GET", "sdk/help/articles?q=\(enc)")
+        let r: ArticleList = try await api.send("GET", "sdk/help/articles?q=\(q.queryValue)")
         return r.data
     }
 
     func articles(inCollection id: String) async throws -> [SnagArticleSummary] {
         try await session.ready()
-        let r: ArticleList = try await api.send("GET", "sdk/help/articles?collection_id=\(id)")
+        let r: ArticleList = try await api.send("GET", "sdk/help/articles?collection_id=\(id.queryValue)")
         return r.data
     }
 
     func article(_ id: String) async throws -> SnagArticle {
         try await session.ready()
-        return try await api.send("GET", "sdk/help/articles/\(id)")
+        return try await api.send("GET", "sdk/help/articles/\(id.pathSegment)")
     }
 
     func articleFeedback(_ id: String, helpful: Bool) async throws {
         try await session.ready()
-        try await api.sendVoid("POST", "sdk/help/articles/\(id)/feedback", body: FeedbackBody(helpful: helpful))
+        try await api.sendVoid("POST", "sdk/help/articles/\(id.pathSegment)/feedback", body: FeedbackBody(helpful: helpful))
     }
 }

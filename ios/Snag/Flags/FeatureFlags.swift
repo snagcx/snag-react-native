@@ -243,6 +243,13 @@ final class FeatureFlags: @unchecked Sendable {
         }
     }
 
+    /// The anonymous user is being identified: keep the cached values (the anonymous profile merges into the user),
+    /// but discard any fetch already in flight, so an anonymous response can't land after identify and the next
+    /// `refresh()` makes a fresh request.
+    func invalidateFetches() {
+        state.update { s in s.generation += 1 }
+    }
+
     /// Foreground: fetch once `check_again_in` has passed since the last successful fetch.
     var isDue: Bool {
         guard let s = state.get().snapshot else { return true }

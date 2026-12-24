@@ -54,8 +54,37 @@ public enum JSONValue: Codable, Equatable, Sendable {
     }
 
     public var stringValue: String? { if case .string(let s) = self { return s }; return nil }
+    /// The integer value, truncating a fractional number. Nil for numbers that aren't finite or don't fit in Int.
     public var intValue: Int? {
-        switch self { case .int(let i): return i; case .number(let d): return Int(d); default: return nil }
+        switch self {
+        case .int(let i): return i
+        case .number(let d): return d.isFinite && d >= -9.223372036854775e18 && d < 9.223372036854775e18 ? Int(d) : nil
+        default: return nil
+        }
+    }
+
+    /// JSON has no NaN or infinity, and one such value would make a whole batch (and the saved queue) fail to
+    /// encode. They become null, at any depth; `changed` says whether any did.
+    func sanitized() -> (value: JSONValue, changed: Bool) {
+        switch self {
+        case .number(let d) where !d.isFinite: return (.null, true)
+        case .array(let a):
+            var changed = false
+            let out = a.map { v -> JSONValue in let r = v.sanitized(); changed = changed || r.changed; return r.value }
+            return (.array(out), changed)
+        case .object(let o):
+            var changed = false
+            let out = o.mapValues { v -> JSONValue in let r = v.sanitized(); changed = changed || r.changed; return r.value }
+            return (.object(out), changed)
+        default: return (self, false)
+        }
+    }
+
+    static func sanitized(_ props: [String: JSONValue], what: @autoclosure () -> String) -> [String: JSONValue] {
+        let r = JSONValue.object(props).sanitized()
+        guard r.changed, case .object(let o) = r.value else { return props }
+        Log.warning("\(what()) had NaN or infinite numbers; they were sent as null")
+        return o
     }
     public var boolValue: Bool? { if case .bool(let b) = self { return b }; return nil }
     public subscript(key: String) -> JSONValue? { if case .object(let o) = self { return o[key] }; return nil }

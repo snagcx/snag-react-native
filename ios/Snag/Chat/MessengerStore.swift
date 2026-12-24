@@ -46,6 +46,11 @@ public final class MessengerStore: ObservableObject {
         self.core = core
         user = core.cachedUser.get()
         sub = core.bus.subscribe { [weak self] e in Task { @MainActor in self?.apply(e) } }
+        // Logout or a user switch: the previous user's conversations go at once, before any network call.
+        NotificationCenter.default.publisher(for: SnagCore.identityRetired, object: core)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.clearForNewUser() }
+            .store(in: &cancellables)
         // identify()/logout() can finish after the messenger opened: reload for the new user.
         NotificationCenter.default.publisher(for: SnagCore.sessionChanged, object: core)
             .receive(on: DispatchQueue.main)
@@ -61,11 +66,20 @@ public final class MessengerStore: ObservableObject {
         if let sub { core.bus.unsubscribe(sub) }
     }
 
+    private func clearForNewUser() {
+        conversations = []
+        user = nil
+        error = nil
+    }
+
     public func refresh() async {
         isLoading = conversations.isEmpty
         defer { isLoading = false }
+        let g = core.api.generation
         do {
-            conversations = try await core.chat.conversations().sorted { ($0.lastMessageAt ?? $0.createdAt) > ($1.lastMessageAt ?? $1.createdAt) }
+            let list = try await core.chat.conversations()
+            guard core.api.generation == g else { return } // a previous user's list
+            conversations = list.sorted { ($0.lastMessageAt ?? $0.createdAt) > ($1.lastMessageAt ?? $1.createdAt) }
             settings = await core.session.settings
             user = core.cachedUser.get()
             isConnected = await core.realtime.isConnected
@@ -114,11 +128,39 @@ public final class ConversationStore: ObservableObject {
     private var typingSent = false
     private var typingStopTask: Task<Void, Never>?
     private var agentTypingClear: Task<Void, Never>?
+    /// The request creating this conversation, while it runs: messages sent meanwhile wait for it and go into the
+    /// same conversation instead of each starting a new one.
+    private var creating: Task<String, Error>?
+    /// The identity this thread belongs to; after logout or a user switch it shows nothing and sends nothing.
+    private let generation: Int
+    private var cancellables = Set<AnyCancellable>()
 
     init(core: SnagCore, conversationId: String?) {
         self.core = core
         self.conversationId = conversationId
+        generation = core.api.generation
         sub = core.bus.subscribe { [weak self] e in Task { @MainActor in self?.apply(e) } }
+        NotificationCenter.default.publisher(for: SnagCore.identityRetired, object: core)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.clearForNewUser() }
+            .store(in: &cancellables)
+    }
+
+    private var isCurrent: Bool { core.api.generation == generation }
+
+    private func clearForNewUser() {
+        conversation = nil
+        messages = []
+        pending = []
+        drafts = [:]
+        creating?.cancel()
+        creating = nil
+        typingStopTask?.cancel()
+        typingSent = false
+        agentTyping = nil
+        readByAgentAt = nil
+        hasMore = false
+        rebuild()
     }
 
     deinit { if let sub { core.bus.unsubscribe(sub) } }
@@ -126,13 +168,14 @@ public final class ConversationStore: ObservableObject {
     public var isNew: Bool { conversationId == nil }
 
     public func load() async {
-        guard let id = conversationId else { return }
+        guard isCurrent, let id = conversationId else { return }
         isLoading = messages.isEmpty
         defer { isLoading = false }
         do {
             async let conv = core.chat.conversation(id)
             async let page = core.chat.messages(id)
             let (c, p) = try await (conv, page)
+            guard isCurrent else { return }
             conversation = c
             hasMore = p.hasMore
             merge(p.data)
@@ -147,6 +190,7 @@ public final class ConversationStore: ObservableObject {
         guard let id = conversationId, hasMore, let oldest = messages.first?.id else { return }
         do {
             let p = try await core.chat.messages(id, before: oldest)
+            guard isCurrent else { return }
             hasMore = p.hasMore
             merge(p.data)
         } catch { self.error = error.localizedDescription }
@@ -160,7 +204,7 @@ public final class ConversationStore: ObservableObject {
 
     public func send(attachment: DraftAttachment? = nil) {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || attachment != nil else { return }
+        guard !text.isEmpty || attachment != nil, isCurrent else { return }
         draft = ""
         stopTyping()
         let p = PendingMessage(id: UUID().uuidString.lowercased(), body: text,
@@ -202,15 +246,33 @@ public final class ConversationStore: ObservableObject {
             if let a = drafts[p.id] {
                 attachmentIds = [try await core.chat.upload(data: a.data, filename: a.filename, mimeType: a.mimeType).id]
             }
+            guard isCurrent else { return }
             let message: SnagMessage
+            if conversationId == nil, let creating {
+                // Another message is creating the conversation: wait for it (a failure there lets this one start it).
+                _ = try? await creating.value
+            }
+            guard isCurrent else { return }
             if let id = conversationId {
                 message = try await core.chat.send(id, body: p.body, attachmentIds: attachmentIds, clientId: p.id)
             } else {
-                let created = try await core.chat.start(body: p.body, attachmentIds: attachmentIds, clientId: p.id)
-                conversationId = created.conversation.id
-                conversation = created.conversation
-                message = created.message
+                let core = self.core
+                let start = Task { @MainActor [weak self] () throws -> String in
+                    let created = try await core.chat.start(body: p.body, attachmentIds: attachmentIds, clientId: p.id)
+                    if let self, self.isCurrent {
+                        self.conversationId = created.conversation.id
+                        self.conversation = created.conversation
+                        self.drafts[p.id] = nil
+                        self.merge([created.message])
+                    }
+                    return created.conversation.id
+                }
+                creating = start
+                defer { if creating == start { creating = nil } }
+                _ = try await start.value
+                return
             }
+            guard isCurrent else { return }
             drafts[p.id] = nil
             merge([message])
         } catch {

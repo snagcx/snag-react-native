@@ -58,7 +58,18 @@ struct MessengerRoot: View {
         .tint(theme.resolvedPrimary(store.settings))
         .preferredColorScheme(theme.resolvedScheme(store.settings))
         .task { await store.refresh() }
+        // A reply push while this messenger is open (presented, `.snagMessenger` sheet or embedded) opens its thread here.
+        .onReceive(NotificationCenter.default.publisher(for: MessengerRoot.openConversation)) { n in
+            guard let id = n.object as? String else { return }
+            route = .conversation(id)
+        }
+        .onAppear { MessengerRoot.openCount += 1 }
+        .onDisappear { MessengerRoot.openCount -= 1 }
     }
+
+    static let openConversation = Notification.Name("cx.snag.messenger.openConversation")
+    /// Messengers currently on screen.
+    @MainActor static var openCount = 0
 
     /// iOS 15-compatible programmatic navigation.
     private var routeLink: some View {

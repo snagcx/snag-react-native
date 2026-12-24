@@ -39,9 +39,14 @@ struct SystemConversionValueUpdater: ConversionValueUpdater {
             case .high: coarse = .high
             }
             let lock = u.lock
-            Task.detached(priority: .utility) {
-                do { try await Postback.updateConversionValue(fine, coarseConversionValue: coarse, lockPostback: lock) }
-                catch { Log.debug("AdAttributionKit update failed: \(error.localizedDescription)") }
+            AAKQueue.enqueue {
+                do {
+                    try await Postback.updateConversionValue(fine, coarseConversionValue: coarse, lockPostback: lock)
+                    return true
+                } catch {
+                    Log.debug("AdAttributionKit update failed: \(error.localizedDescription)")
+                    return false
+                }
             }
         }
         #endif
@@ -71,4 +76,24 @@ struct SystemConversionValueUpdater: ConversionValueUpdater {
         }
     }
     #endif
+}
+
+/// AdAttributionKit updates run one after another, in the order the engine decided them (a later, higher value must
+/// never be overtaken by an earlier one). Records whether the last update succeeded.
+enum AAKQueue {
+    private static let tail = Locked<Task<Void, Never>?>(nil)
+    static let lastSucceeded = Locked<Bool?>(nil)
+
+    static func enqueue(_ work: @escaping @Sendable () async -> Bool) {
+        tail.update { prev in
+            let previous = prev
+            prev = Task.detached(priority: .utility) {
+                await previous?.value
+                lastSucceeded.set(await work())
+            }
+        }
+    }
+
+    /// Waits for every queued update (tests).
+    static func drain() async { await tail.get()?.value }
 }

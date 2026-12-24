@@ -84,13 +84,19 @@ final class ConversionValueEngine: @unchecked Sendable {
     }
 
     /// SKAN `fine 0, coarse .low, lock false` (+ AAK) on the first launch, and on later launches inside window 0
-    /// until it succeeds once.
+    /// until it succeeds once. A retry sends window 0's current values, never lower ones: a value set since the
+    /// failed attempt (which registers the install too) must not be lowered back to 0.
     func registerInstallIfNeeded() {
         guard let install = installTime, !storage.installRegistered else { return }
         let hours = now().timeIntervalSince(install) / 3600
         guard Self.window(hoursSinceInstall: hours) == 0 else { return }
         let storage = self.storage
-        updater.update(ConversionUpdate(window: 0, fine: 0, coarse: .low, lock: false)) { ok in
+        lock.lock()
+        let w0 = state.windows[0]
+        lock.unlock()
+        if w0.locked { storage.installRegistered = true; return }
+        let current = ConversionUpdate(window: 0, fine: w0.fine ?? 0, coarse: w0.coarse ?? .low, lock: false)
+        updater.update(current) { ok in
             if ok { storage.installRegistered = true } else { Log.debug("SKAN install registration failed; retrying next launch") }
         }
     }

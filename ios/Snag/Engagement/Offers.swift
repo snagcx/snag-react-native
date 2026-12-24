@@ -58,17 +58,22 @@ extension SnagCore {
             : try await engagement.signature(offerId: offer.id.isEmpty ? offer.key : offer.id, appAccountToken: appAccountToken)
         let purchase = SnagOfferPurchase(offer: offer, signature: signature, appAccountToken: appAccountToken)
         let bought: Bool
+        var transaction: StoreTransaction?
         if let handler = Snag.purchaseHandler {
             bought = try await handler(purchase)
         } else {
-            bought = try await StoreKitPurchaser.purchase(purchase)
+            transaction = try await StoreKitPurchaser.purchase(purchase)
+            bought = transaction != nil
         }
         if bought {
             Snag.track("offer_purchase_completed", properties: ["offer_key": .string(offer.key), "product_id": .string(offer.productId)])
             try? await engagement.redeemed(offerId: offer.id.isEmpty ? offer.key : offer.id)
-            if options.observePurchases {
-                let p = purchases
-                Task { await p.sync() } // link the new purchase now rather than at the next session
+            let p = purchases
+            if let transaction {
+                // The user just bought it here: report it as theirs now (Transaction.updates doesn't include it).
+                Task { await p.reportExplicitly([transaction]) }
+            } else if options.observePurchases {
+                Task { await p.sync() } // the app's handler bought it: link it now rather than at the next session
             }
         }
         return bought
@@ -76,7 +81,8 @@ extension SnagCore {
 }
 
 enum StoreKitPurchaser {
-    static func purchase(_ p: SnagOfferPurchase) async throws -> Bool {
+    /// The verified transaction, or nil if the user cancelled or it's pending (Ask to Buy).
+    static func purchase(_ p: SnagOfferPurchase) async throws -> StoreTransaction? {
         guard let product = try await Product.products(for: [p.offer.productId]).first else {
             throw SnagError.api(status: 404, code: "product_not_found",
                                 message: "App Store product \(p.offer.productId) wasn't found. Check the product id and your StoreKit configuration.")
@@ -100,12 +106,14 @@ enum StoreKitPurchaser {
             guard case .verified(let transaction) = verification else {
                 throw SnagError.api(status: 400, code: "unverified_transaction", message: "The App Store transaction couldn't be verified")
             }
+            // Snag made this purchase itself (no handler was set), so it finishes it. The subscription is a
+            // standard App Store entitlement your app sees through Transaction.currentEntitlements.
             await transaction.finish()
-            return true
+            return StoreKitTransactionSource.map(verification)
         case .userCancelled, .pending:
-            return false
+            return nil
         @unknown default:
-            return false
+            return nil
         }
     }
 }

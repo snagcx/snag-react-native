@@ -19,7 +19,7 @@ import UserNotifications
 /// Every method is safe to call from any thread and returns immediately; network work happens in the background.
 /// Methods that report a result take an optional completion, called on the main queue.
 public enum Snag {
-    public static let sdkVersion = "0.2.1"
+    public static let sdkVersion = "0.2.2"
 
     private static let core = Locked<SnagCore?>(nil)
 
@@ -66,26 +66,44 @@ public enum Snag {
     /// it's required when identity verification is on (Settings → Security). Anonymous history is merged in.
     public static func identify(userId: String, userHash: String? = nil, traits: SnagTraits? = nil,
                                 completion: (@MainActor @Sendable (Result<SnagUser, Error>) -> Void)? = nil) {
-        // Switching from another identified user: drop their flags now, so no read after this call sees them, and
-        // apply no fetch until the switch is done. The first identify after an anonymous session keeps the values:
-        // the anonymous profile merges into this user, and the refetch replaces them.
-        let c = current
-        let switching = c.map { $0.storage.userId.map { $0 != userId } ?? false } ?? false
-        if switching { c?.flags.beginUserChange() }
-        run(completion) { core in
+        let traits = traits?.sanitized
+        guard let c = requireCore() else { run(completion) { _ in throw SnagError.notConfigured }; return }
+        // Decided now, in call order (docs/IDENTITY_LIFECYCLE.md). Switching from another identified user retires
+        // them at once: their flags, cached user and unread count go now, and events tracked from here on belong to
+        // the new identity. The first identify after an anonymous session keeps the anonymous profile, which merges
+        // into this user. The id and hash are saved before sending, so an offline login completes on the next
+        // session.
+        let switching = c.storage.userId.map { $0 != userId } ?? false
+        let previousToken = switching ? c.retireIdentity() : nil
+        if !switching { c.flags.invalidateFetches() }
+        c.storage.userId = userId
+        c.storage.userHash = userHash
+        c.storage.pendingIdentify = PendingIdentify(userId: userId, traits: traits)
+        let g = c.api.generation
+        c.serially(completion) { core in
             defer {
-                if switching { c?.flags.endUserChange() }
-                Task { _ = try? await core.flags.refresh() } // flags for the identified user
+                if switching { core.flags.endUserChange() } else { core.flags.invalidateFetches() }
+                Task { _ = try? await core.flags.refresh() } // a fresh fetch, for the identified user
             }
-            let user = try await core.session.identify(userId: userId, userHash: userHash, traits: traits)
-            await core.realtime.restart() // reconnect as the identified user
+            if let previousToken { await core.detachPush(token: previousToken) }
+            let user = try await core.session.identify(userId: userId, userHash: userHash, traits: traits, generation: g)
+            await core.realtime.stop() // reconnect as the identified user
+            await core.startRealtimeIfForeground()
+            if switching, let token = core.storage.pushToken { await core.registerPush(token) }
             return user
         }
     }
 
     /// Updates profile fields and custom attributes for the current user.
     public static func setTraits(_ traits: SnagTraits, completion: (@MainActor @Sendable (Result<SnagUser, Error>) -> Void)? = nil) {
-        run(completion) { try await $0.session.setTraits(traits) }
+        let traits = traits.sanitized
+        guard let c = requireCore() else { run(completion) { _ in throw SnagError.notConfigured }; return }
+        let g = c.api.generation
+        c.serially(completion) { core in
+            let u = try await core.session.setTraits(traits, generation: g)
+            core.userUpdated(u, generation: g)
+            return u
+        }
     }
 
     /// Shorthand for custom attributes only.
@@ -94,15 +112,17 @@ public enum Snag {
     }
 
     /// Call when the user logs out: sends queued events, stops push to this user, and starts a new anonymous user.
+    /// The local identity changes at once, even offline: `currentUser`, `unreadCount` and flags reset, and events
+    /// tracked after this call belong to the new anonymous user. Events the old user queued are still sent as them.
     public static func logout(completion: (@MainActor @Sendable (Result<Void, Error>) -> Void)? = nil) {
-        let c = current
-        c?.flags.beginUserChange()
-        run(completion) { core in
+        guard let c = requireCore() else { run(completion) { _ in throw SnagError.notConfigured }; return }
+        let previousToken = c.retireIdentity()
+        c.serially(completion) { core in
             defer {
-                c?.flags.endUserChange()
+                core.flags.endUserChange()
                 Task { _ = try? await core.flags.refresh() } // flags for the new anonymous user
             }
-            try await core.logout()
+            try await core.logout(previousToken: previousToken)
         }
     }
 
@@ -126,8 +146,16 @@ public enum Snag {
     }
 
     /// Sends queued events now (they're also sent every `flushInterval` seconds and when the app backgrounds).
+    /// Includes everything tracked before this call. Completes with success when they were all delivered, or a
+    /// failure when some are still queued (offline, server error, paused); queued events are always retried.
     public static func flush(completion: (@MainActor @Sendable (Result<Void, Error>) -> Void)? = nil) {
-        run(completion) { core in _ = await core.queue.flush() }
+        // Success means every event queued before this call was accepted (or permanently rejected and logged); a
+        // failure means some are still queued and will be retried.
+        run(completion) { core in
+            guard await core.queue.flush(force: true) else {
+                throw SnagError.network("Some events couldn't be sent yet; Snag keeps them and retries")
+            }
+        }
     }
 
     // MARK: Push
@@ -279,8 +307,10 @@ final class SnagCore: @unchecked Sendable {
         remoteConfig = Locked(cached)
         api.gate.setDormant(!cached.enabled)
         session = SessionManager(api: api, storage: storage)
-        queue = EventQueue(api: api, session: session, fileURL: queueFile, flushAt: options.flushAt,
-                           maxEvents: options.maxQueuedEvents)
+        // Every event needs an owner from the first track() on.
+        _ = storage.ensureAnonymousId()
+        queue = EventQueue(api: api, session: session, storage: storage, fileURL: queueFile,
+                           flushAt: max(options.flushAt, 1), maxEvents: max(options.maxQueuedEvents, 1))
         realtime = RealtimeClient(api: api, session: session, bus: bus, urlSession: urlSession)
         chat = ChatAPI(api: api, session: session)
         engagement = EngagementAPI(api: api, session: session)
@@ -303,9 +333,9 @@ final class SnagCore: @unchecked Sendable {
                                        })
         attribution = AttributionReporter(api: api, session: session, storage: storage)
         flags = FeatureFlags(api: api, session: session, storage: storage)
-        api.reauthenticate = { [weak self] in
+        api.reauthenticate = { [weak self] g, rejected in
             guard let self else { throw SnagError.notConfigured }
-            return try await self.session.reauthenticate()
+            return try await self.session.reauthenticate(generation: g, rejected: rejected)
         }
         api.gate.onDisabled = { [weak self] checkAgainIn in
             guard let self else { return }
@@ -411,7 +441,7 @@ final class SnagCore: @unchecked Sendable {
         // Synchronously, so events tracked right after configure() already belong to this session.
         beginAnalyticsSession()
         Task {
-            await session.onSession { [weak self] r, afterReset in self?.sessionChanged(r, afterReset: afterReset) }
+            await session.onSession { [weak self] r, afterReset, g in self?.sessionChanged(r, afterReset: afterReset, generation: g) }
             await openSession()
             await self.startRealtimeIfForeground()
         }
@@ -425,7 +455,7 @@ final class SnagCore: @unchecked Sendable {
             default: break
             }
         }
-        let interval = max(options.flushInterval, 1)
+        let interval = max(options.flushInterval.isFinite ? options.flushInterval : 30, 1)
         flushTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
@@ -489,8 +519,10 @@ final class SnagCore: @unchecked Sendable {
     /// Queue an event with this session's context. Cheap; never blocks.
     func record(_ name: String, _ properties: [String: JSONValue], at date: Date = Date()) {
         let ctx = EventContext(appVersion: appVersion, sessionId: sessionId.get())
-        let q = queue
-        Task { await q.enqueue(name, properties: properties, at: date, context: ctx) }
+        // The owner is whoever is signed in when track() is called, not when the event reaches the queue.
+        let owner = storage.anonymousId
+        let props = JSONValue.sanitized(properties, what: "Event '\(name)'")
+        queue.submit(name, properties: props, at: date, context: ctx, owner: owner)
         conversions?.signal(name, at: date)
     }
 
@@ -526,14 +558,71 @@ final class SnagCore: @unchecked Sendable {
         }
     }
 
-    func logout() async throws {
-        await queue.flush()
-        // Stop pushes to the old user before the device moves to a new anonymous identity.
-        try? await api.sendVoid("DELETE", "sdk/push-token")
-        _ = try await session.reset()
+    /// The network half of logout; `retireIdentity()` already changed the local identity.
+    func logout(previousToken: String?) async throws {
+        if let previousToken { await detachPush(token: previousToken) }
+        await queue.flush() // the old user's events go out with their own token
+        _ = try await session.openAfterReset()
         lastOpen.set(Date())
-        await realtime.restart()
+        await realtime.stop()
+        await startRealtimeIfForeground()
         if let token = storage.pushToken { await registerPush(token) }
+    }
+
+    /// Stop pushes to a previous user. Best effort: registering the token for the next session moves it anyway
+    /// (the server detaches a push token from any other device).
+    func detachPush(token: String) async {
+        do { let _: Empty = try await api.send("DELETE", "sdk/push-token", token: token) }
+        catch { Log.info("Couldn't detach push from the previous user (\(error.localizedDescription)); the next registration will") }
+    }
+
+    /// Logout or a user switch, synchronously: new generation (late responses for the old user are discarded), a
+    /// new anonymous id, and no trace of the old user in memory. Returns the old token, for detaching push.
+    @discardableResult
+    func retireIdentity() -> String? {
+        let old = storage.anonymousId.flatMap { storage.userToken(for: $0) } ?? api.userToken
+        flags.beginUserChange()
+        api.newIdentity()
+        storage.retireIdentity()
+        cachedUser.set(nil)
+        setUnread(0)
+        sessionOpened.set(false)
+        let rt = realtime
+        Task { await rt.stop() }
+        NotificationCenter.default.post(name: Self.identityRetired, object: self)
+        let clearInApp: @MainActor @Sendable () -> Void = { [weak self] in self?._inApp?.userChanged() }
+        if Thread.isMainThread { MainActor.assumeIsolated { clearInApp() } } else { Task { @MainActor in clearInApp() } }
+        return old
+    }
+
+    static let identityRetired = Notification.Name("cx.snag.identityRetired")
+
+    /// Identity calls (identify, logout, setTraits) run one at a time, in the order they were made.
+    private let identityChain = Locked<Task<Void, Never>?>(nil)
+    func serially<T: Sendable>(_ completion: (@MainActor @Sendable (Result<T, Error>) -> Void)?,
+                               _ body: @escaping @Sendable (SnagCore) async throws -> T) {
+        identityChain.update { prev in
+            let before = prev
+            prev = Task {
+                await before?.value
+                let result: Result<T, Error>
+                do { result = .success(try await body(self)) } catch {
+                    Log.warning(error.localizedDescription)
+                    result = .failure(error)
+                }
+                await MainActor.run { completion?(result) }
+            }
+        }
+    }
+
+    /// setTraits succeeded: keep `Snag.currentUser` in step, unless the identity changed meanwhile.
+    func userUpdated(_ u: SnagUser, generation g: Int) {
+        guard api.generation == g else { return }
+        let prev = cachedUser.update { v -> SnagUser? in let p = v; v = u; return p }
+        if prev != u {
+            let cb = onUserChange.get()
+            Task { @MainActor in cb?(u) }
+        }
     }
 
     private struct PushTokenBody: Encodable {
@@ -557,7 +646,7 @@ final class SnagCore: @unchecked Sendable {
     func reportOpened(deliveryId: String) async {
         do {
             try await session.ready()
-            try await api.sendVoid("POST", "sdk/deliveries/\(deliveryId)/opened")
+            try await api.sendVoid("POST", "sdk/deliveries/\(deliveryId.pathSegment)/opened")
         } catch {
             Log.info("Couldn't report push open: \(error.localizedDescription)")
         }
@@ -572,7 +661,8 @@ final class SnagCore: @unchecked Sendable {
 
     static let sessionChanged = Notification.Name("cx.snag.sessionChanged")
 
-    private func sessionChanged(_ r: SessionResponse, afterReset: Bool) {
+    private func sessionChanged(_ r: SessionResponse, afterReset: Bool, generation: Int) {
+        guard api.generation == generation else { return } // a late response for a previous user
         let prev = cachedUser.get()
         cachedUser.set(r.user)
         remoteSettings.set(SnagRemoteSettings(raw: r.settings))

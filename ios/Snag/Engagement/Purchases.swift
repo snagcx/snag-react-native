@@ -38,8 +38,8 @@ struct StoreKitTransactionSource: TransactionSource {
     }
 
     /// The server verifies the JWS, so unverified results are reported too. Never `finish()`ed here: the app (or its
-    /// purchases SDK) owns that.
-    private static func map(_ r: VerificationResult<Transaction>) -> StoreTransaction {
+    /// purchases SDK) owns that. The one exception is `redeemOffer` without a `purchaseHandler` (Offers.swift).
+    static func map(_ r: VerificationResult<Transaction>) -> StoreTransaction {
         let t = r.unsafePayloadValue
         return StoreTransaction(transactionId: String(t.id), jws: r.jwsRepresentation, details: details(t))
     }
@@ -74,6 +74,9 @@ struct StoreKitTransactionSource: TransactionSource {
 private struct PurchaseBody: Encodable {
     let store = "app_store"
     let signed_transaction: String
+    /// The app reported it (bought or restored just now). Automatic syncs never move a purchase from a signed-in user
+    /// to an anonymous one; explicit reports can (backend docs/PURCHASE_OWNERSHIP.md).
+    let explicit: Bool
 }
 
 /// Reports App Store transactions to `POST /v1/sdk/purchases` so the backend links them to the Snag user.
@@ -132,31 +135,49 @@ actor PurchaseObserver {
 
     private func observed(_ transactions: [StoreTransaction]) { onTransactions?(transactions) }
 
-    func report(_ transactions: [StoreTransaction]) async {
+    /// A purchase the app reported itself: feeds the conversion-value engine too, and is sent even if already reported.
+    func reportExplicitly(_ transactions: [StoreTransaction]) async -> Bool {
+        observed(transactions)
+        return await report(transactions, explicit: true)
+    }
+
+    /// Reports the user's entitlements as an explicit restore: sent even if already reported.
+    func restore() async -> Bool {
+        let entitlements = await source.currentEntitlements()
+        observed(entitlements)
+        return await report(entitlements, explicit: true)
+    }
+
+    /// Returns false if any transaction couldn't be reported (it's retried on the next sync).
+    @discardableResult
+    func report(_ transactions: [StoreTransaction], explicit: Bool = false) async -> Bool {
         do { try await session.ready() } catch {
             Log.info("Purchase sync skipped: no session (\(error.localizedDescription))")
-            return
+            return false
         }
-        guard let userId = currentUserId() else { return }
+        guard let userId = currentUserId() else { return false }
+        var ok = true
         for t in transactions {
             // A user switch mid-sync: the next session's sync covers the rest under the new user.
-            guard currentUserId() == userId else { return }
+            guard currentUserId() == userId else { return false }
             let key = "\(userId):\(t.transactionId)"
-            guard !inFlight.contains(key), !storage.reportedPurchases.contains(key) else { continue }
+            guard !inFlight.contains(key), explicit || !storage.reportedPurchases.contains(key) else { continue }
             inFlight.insert(key)
             defer { inFlight.remove(key) }
             do {
-                try await api.sendVoid("POST", "sdk/purchases", body: PurchaseBody(signed_transaction: t.jws))
+                try await api.sendVoid("POST", "sdk/purchases", body: PurchaseBody(signed_transaction: t.jws, explicit: explicit))
                 markReported(key)
                 Log.debug("Reported App Store transaction \(t.transactionId)")
             } catch let SnagError.api(status, code, message) where Self.isPermanent(status: status, code: code) {
                 // Retrying won't help (bad payload, signature, wrong app): don't send it again.
                 markReported(key)
-                Log.warning("Snag rejected App Store transaction \(t.transactionId): \(status) \(code) \(message)")
+                Log.warning("Snag rejected App Store transaction \(t.transactionId): \(status) \(code)", serverMessage: message)
             } catch {
+                ok = false
                 Log.info("Couldn't report App Store transaction \(t.transactionId), will retry: \(error.localizedDescription)")
             }
         }
+        return ok
     }
 
     /// 4xx is permanent, except timeouts, rate limits and an unrecoverable user token (those retry next sync).
@@ -189,6 +210,52 @@ extension Snag {
     /// StoreKit's update stream if you want Snag to see it immediately. Already-reported purchases are skipped.
     /// Failures are logged, not reported: the completion only fails when Snag isn't configured.
     public static func syncPurchases(completion: (@MainActor @Sendable (Result<Void, Error>) -> Void)? = nil) {
+        syncPurchases(restore: false, completion: completion)
+    }
+
+    /// With `restore: true` (your "Restore purchases" button, after `AppStore.sync()`), the purchases are reported as
+    /// the current user's even if they were linked to another account; automatic syncs never move a purchase from a
+    /// signed-in user to an anonymous one. The completion fails if some couldn't be reported.
+    public static func syncPurchases(restore: Bool, completion: (@MainActor @Sendable (Result<Void, Error>) -> Void)? = nil) {
+        guard restore else { return syncAutomatically(completion: completion) }
+        guard let c = current else {
+            Task { @MainActor in completion?(.failure(SnagError.notConfigured)) }
+            return
+        }
+        Task {
+            let ok = await c.purchases.restore()
+            await MainActor.run {
+                completion?(ok ? .success(()) : .failure(SnagError.network("Some purchases couldn't be reported yet")))
+            }
+        }
+    }
+
+    /// Reports a purchase your app just made, so Snag links it to the current user right away (StoreKit's update
+    /// stream doesn't include purchases made with `Product.purchase()`). Pass the result's verification:
+    /// ```swift
+    /// if case .success(let verification) = try await product.purchase(options: [.appAccountToken(Snag.appAccountToken!)]) {
+    ///     Snag.report(transaction: verification)
+    ///     // …unlock, then: await transaction.finish()
+    /// }
+    /// ```
+    /// Snag never calls `finish()`; your app does. The completion fails if it couldn't be reported (it's retried
+    /// on the next sync).
+    public static func report(transaction: VerificationResult<Transaction>,
+                              completion: (@MainActor @Sendable (Result<Void, Error>) -> Void)? = nil) {
+        guard let c = current else {
+            Task { @MainActor in completion?(.failure(SnagError.notConfigured)) }
+            return
+        }
+        let t = StoreKitTransactionSource.map(transaction)
+        Task {
+            let ok = await c.purchases.reportExplicitly([t])
+            await MainActor.run {
+                completion?(ok ? .success(()) : .failure(SnagError.network("The purchase couldn't be reported yet; Snag retries on the next sync")))
+            }
+        }
+    }
+
+    private static func syncAutomatically(completion: (@MainActor @Sendable (Result<Void, Error>) -> Void)?) {
         guard let c = current else {
             Log.error(SnagError.notConfigured.localizedDescription)
             Task { @MainActor in completion?(.failure(SnagError.notConfigured)) }

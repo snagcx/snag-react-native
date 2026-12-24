@@ -128,7 +128,9 @@ struct InAppHost: View {
         }
     }
 
+    /// Runs once: a double tap during the fade, or the banner timer after a tap, can't report a second outcome.
     private func close(_ outcome: InAppOutcome) {
+        guard visible else { return }
         visible = false
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 250_000_000)
@@ -382,7 +384,8 @@ struct InAppBanner: View {
             Spacer()
         }
         .task {
-            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            // Cancelled when the banner leaves the screen (e.g. after a tap): then it must not report a dismissal.
+            do { try await Task.sleep(nanoseconds: 8_000_000_000) } catch { return }
             close(.dismissed)
         }
     }

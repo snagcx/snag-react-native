@@ -141,7 +141,7 @@ actor AttributionReporter {
             return true
         } catch SnagError.api(let status, let code, let message) where Self.isPermanent(status) {
             removePending(p.key)
-            Log.warning("Snag rejected the \(p.provider) attribution (\(status) \(code): \(message)); not retrying it")
+            Log.warning("Snag rejected the \(p.provider) attribution (\(status) \(code)); not retrying it:", serverMessage: message)
             return true
         } catch {
             Log.info("Couldn't send the \(p.provider) attribution: \(error.localizedDescription). Will retry next launch.")

@@ -8,9 +8,13 @@ final class APIClient: @unchecked Sendable {
     private let session: URLSession
     /// Kill switch and Retry-After back-off, checked before every request.
     let gate: ServiceGate
-    private let token = Locked<String?>(nil)
-    /// Re-opens the session after the user token expired; returns the new token.
-    var reauthenticate: (@Sendable () async throws -> String)?
+    /// The user token and the identity generation it belongs to, under one lock: logout and user switches bump the
+    /// generation and clear the token together, and a response for an older generation can never set it again
+    /// (docs/IDENTITY_LIFECYCLE.md).
+    private let identity = Locked<(generation: Int, token: String?)>((0, nil))
+    /// Re-opens the session after the user token was rejected, for the given generation only; returns the new
+    /// token. Throws `IdentityChanged` if the identity moved on since the rejected request was sent.
+    var reauthenticate: (@Sendable (_ generation: Int, _ rejected: String?) async throws -> String)?
 
     static let decoder: JSONDecoder = {
         let d = JSONDecoder()
@@ -37,12 +41,38 @@ final class APIClient: @unchecked Sendable {
         self.gate = gate
     }
 
-    var userToken: String? { token.get() }
-    func setUserToken(_ t: String?) { token.set(t) }
+    var userToken: String? { identity.get().token }
+    var generation: Int { identity.get().generation }
+    /// Sets the token only if the identity is still `generation`. Returns false for a stale response.
+    @discardableResult
+    func setUserToken(_ t: String?, generation g: Int) -> Bool {
+        identity.update { s -> Bool in
+            guard s.generation == g else { return false }
+            s.token = t
+            return true
+        }
+    }
+    /// Logout or a user switch: a new generation with no token. Returns the new generation.
+    @discardableResult
+    func newIdentity() -> Int {
+        identity.update { s -> Int in s.generation += 1; s.token = nil; return s.generation }
+    }
 
     func send<T: Decodable>(_ method: String, _ path: String, body: (any Encodable)? = nil,
                             authenticated: Bool = true, as: T.Type = T.self) async throws -> T {
         let data = try await raw(method, path, body: body, authenticated: authenticated, retryAuth: authenticated)
+        return try decode(data, path)
+    }
+
+    /// Sends with a specific user token instead of the current one: a retired identity's queued events go out with
+    /// that identity's own token, never re-authenticated (that would open a session for the current user).
+    func send<T: Decodable>(_ method: String, _ path: String, body: (any Encodable)? = nil, token: String,
+                            as: T.Type = T.self) async throws -> T {
+        let data = try await raw(method, path, body: body, authenticated: true, retryAuth: false, pinned: token)
+        return try decode(data, path)
+    }
+
+    private func decode<T: Decodable>(_ data: Data, _ path: String) throws -> T {
         if T.self == Empty.self { return Empty() as! T }
         do { return try Self.decoder.decode(T.self, from: data.isEmpty ? Data("{}".utf8) : data) }
         catch { throw SnagError.decoding("\(path): \(error)") }
@@ -65,21 +95,28 @@ final class APIClient: @unchecked Sendable {
         do { return try Self.decoder.decode(T.self, from: out) } catch { throw SnagError.decoding("\(path): \(error)") }
     }
 
-    func url(_ path: String) -> URL {
+    /// `path` is already encoded: ids go in through `String.pathSegment` and query values through `queryValue`.
+    func url(_ path: String) throws -> URL {
         // Paths may carry a query string, which appendingPathComponent would escape.
-        URL(string: baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/v1/" + path)!
+        guard let u = URL(string: baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/v1/" + path) else {
+            throw SnagError.api(status: 0, code: "invalid_url", message: "Couldn't build a URL for this request")
+        }
+        return u
     }
 
     private func raw(_ method: String, _ path: String, body: (any Encodable)?, authenticated: Bool,
-                     retryAuth: Bool, rawBody: (Data, String)? = nil, timeout: TimeInterval = 30) async throws -> Data {
+                     retryAuth: Bool, rawBody: (Data, String)? = nil, timeout: TimeInterval = 30,
+                     pinned: String? = nil) async throws -> Data {
         try gate.admit(path)
-        var req = URLRequest(url: url(path))
+        let (generation, current) = identity.get()
+        let sent = pinned ?? current
+        var req = URLRequest(url: try url(path))
         req.httpMethod = method
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue(appKey, forHTTPHeaderField: "X-Snag-App-Key")
         req.setValue("snag-ios/\(Snag.sdkVersion)", forHTTPHeaderField: "X-Snag-SDK")
-        if authenticated, let t = token.get() { req.setValue(t, forHTTPHeaderField: "X-Snag-User-Token") }
+        if authenticated, let t = sent { req.setValue(t, forHTTPHeaderField: "X-Snag-User-Token") }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try Self.encoder.encode(AnyEncodable(body))
@@ -98,9 +135,12 @@ final class APIClient: @unchecked Sendable {
         gate.observe(status: status, retryAfter: http?.value(forHTTPHeaderField: "Retry-After"), errorCode: env?.error.code)
         if status == 401, retryAuth, let reauth = reauthenticate {
             Log.info("User token rejected; re-opening the session")
-            _ = try await reauth()
+            // Bound to the identity that sent this request: if the user changed meanwhile, reauth throws and this
+            // request is never replayed under the new user.
+            let fresh = try await reauth(generation, sent)
+            guard identity.get().generation == generation else { throw IdentityChanged() }
             return try await raw(method, path, body: body, authenticated: authenticated, retryAuth: false,
-                                 rawBody: rawBody, timeout: timeout)
+                                 rawBody: rawBody, timeout: timeout, pinned: fresh)
         }
         throw SnagError.api(status: status, code: env?.error.code ?? "http_\(status)",
                             message: env?.error.message ?? HTTPURLResponse.localizedString(forStatusCode: status))
@@ -108,6 +148,22 @@ final class APIClient: @unchecked Sendable {
 }
 
 struct Empty: Codable {}
+
+extension String {
+    private static let unreserved = CharacterSet(charactersIn:
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+
+    /// One URL path segment: everything but ASCII letters, digits and `-._~` is percent-encoded, so an id with a
+    /// space, `/`, `?`, `#` or non-ASCII characters stays one segment and never fails to make a URL.
+    var pathSegment: String { addingPercentEncoding(withAllowedCharacters: Self.unreserved) ?? "" }
+    /// A query value: same rule, so `&`, `+` and `=` survive (`billing & refunds`, `c++`).
+    var queryValue: String { pathSegment }
+}
+
+/// The identity changed (logout or another user) while this call was in flight; its result was discarded.
+struct IdentityChanged: Error, LocalizedError {
+    var errorDescription: String? { "The user changed while this request was in flight; its result was discarded" }
+}
 private struct ErrorEnvelope: Decodable { struct E: Decodable { let code: String; let message: String }; let error: E }
 
 struct AnyEncodable: Encodable {

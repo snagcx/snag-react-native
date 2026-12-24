@@ -1,3 +1,11 @@
+## 0.2.2 — 2026-12-24
+
+* Bundles the native Snag iOS SDK 0.2.2 (Android stays 0.2.1): reliability and privacy fixes from two SDK reviews.
+  Logout and user switches take effect at once, even offline; events are only sent as the user who tracked them;
+  one bad event can no longer block the queue; `flush()` now fails when events were not delivered; IDs with spaces
+  or `/` no longer crash on iOS 15–16. See the
+  [iOS changelog](https://github.com/snagcx/snag-ios/blob/main/CHANGELOG.md#022--2026-12-24).
+
 ## 0.2.1 — 2026-12-24
 
 * Bundles the native Snag iOS and Android SDKs 0.2.1: sessions report the build type (`store`, `test` or `debug`), so

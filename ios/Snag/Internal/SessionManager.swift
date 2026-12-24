@@ -27,39 +27,43 @@ private struct IdentifyRequest: Encodable {
     enum CodingKeys: String, CodingKey { case traits, userId = "user_id", userHash = "user_hash" }
 }
 
-/// Owns the end-user identity: anonymous id, user token, identify/logout. Every API call that needs a user waits
-/// on `ready()`, so calls made right after `configure()` are safe.
+/// Owns the end-user session: anonymous id, user token, identify. Every API call that needs a user waits on
+/// `ready()`, so calls made right after `configure()` are safe.
+///
+/// Identity changes (logout, a user switch) happen synchronously in `SnagCore.retireIdentity()`, which bumps the
+/// API client's generation. Everything here captures the generation when it starts and applies a response only if
+/// it's still current, so a late response can never bring back an earlier user (docs/IDENTITY_LIFECYCLE.md).
 actor SessionManager {
     private let api: APIClient
     private let storage: SnagStorage
-    private var opening: Task<SessionResponse, Error>?
+    private var opening: (generation: Int, task: Task<SessionResponse, Error>)?
     private(set) var user: SnagUser?
     private(set) var settings = SnagRemoteSettings(raw: [:])
     private(set) var unreadCount = 0
-    /// `afterReset` is true for the fresh anonymous session opened by `reset()` (logout, or a user switch).
-    private var listeners: [(SessionResponse, _ afterReset: Bool) -> Void] = []
+    /// `afterReset` is true for the fresh anonymous session opened after logout or a user switch.
+    private var listeners: [(SessionResponse, _ afterReset: Bool, _ generation: Int) -> Void] = []
 
     init(api: APIClient, storage: SnagStorage) {
         self.api = api
         self.storage = storage
     }
 
-    func onSession(_ fn: @escaping (SessionResponse, _ afterReset: Bool) -> Void) { listeners.append(fn) }
+    func onSession(_ fn: @escaping (SessionResponse, _ afterReset: Bool, _ generation: Int) -> Void) { listeners.append(fn) }
 
-    var anonymousId: String {
-        if let a = storage.anonymousId { return a }
-        let a = "anon_" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
-        storage.anonymousId = a
-        return a
-    }
+    var anonymousId: String { storage.ensureAnonymousId() }
 
-    /// Opens a session if there isn't one (or the token was rejected). Concurrent callers share one request.
+    /// Opens a session if there isn't one (or the token was rejected). Concurrent callers for the same identity
+    /// share one request; a caller whose identity changed meanwhile tries again for the new one.
     @discardableResult
     func ready() async throws -> String {
-        if let t = api.userToken { return t }
-        // A token saved by a previous launch lets queued calls go out while the launch session is refreshing.
-        if let saved = storage.userToken(for: anonymousId) { api.setUserToken(saved); return saved }
-        return try await open(traits: nil).token
+        for _ in 0..<3 {
+            let g = api.generation
+            if let t = api.userToken { return t }
+            // A token saved by a previous launch lets queued calls go out while the launch session is refreshing.
+            if let saved = storage.userToken(for: anonymousId), api.setUserToken(saved, generation: g) { return saved }
+            do { return try await open(traits: nil).token } catch is IdentityChanged { continue }
+        }
+        throw IdentityChanged()
     }
 
     /// POST /sdk/session. Called on launch and whenever the token is rejected.
@@ -68,72 +72,118 @@ actor SessionManager {
         try await open(traits: traits, afterReset: false)
     }
 
-    private func open(traits: SnagTraits?, afterReset: Bool) async throws -> SessionResponse {
-        if let opening { return try await opening.value }
-        let req = SessionRequest(anonymousId: anonymousId, userId: storage.userId, userHash: storage.userHash,
-                                 traits: traits?.isEmpty == false ? traits : nil,
-                                 device: DeviceInfo.current(deviceId: storage.deviceId))
-        let api = self.api
-        // Set the token inside the shared task: a concurrent caller awaiting `opening` can resume before this one
-        // reaches apply(), and must not send its request without the token.
-        let task = Task {
-            let r = try await api.send("POST", "sdk/session", body: req, authenticated: false, as: SessionResponse.self)
-            api.setUserToken(r.token)
-            return r
-        }
-        opening = task
-        defer { opening = nil }
-        let r = try await task.value
-        apply(r, afterReset: afterReset)
-        return r
-    }
-
-    /// Invalidate the current token and open a fresh session (the APIClient calls this on 401).
-    func reauthenticate() async throws -> String {
-        if opening == nil { api.setUserToken(nil) }
-        return try await open(traits: nil).token
-    }
-
-    var currentUserId: String? { storage.userId }
-
-    func identify(userId: String, userHash: String?, traits: SnagTraits?) async throws -> SnagUser {
-        // Switching from one identified user to another starts from a clean anonymous identity, so the second
-        // user never inherits the first one's conversations.
-        if let current = storage.userId, current != userId { _ = try await reset() }
-        try await ready()
-        let r = try await api.send("POST", "sdk/identify",
-                                   body: IdentifyRequest(userId: userId, userHash: userHash, traits: traits?.isEmpty == false ? traits : nil),
-                                   as: SessionResponse.self)
-        storage.userId = userId
-        storage.userHash = userHash
-        apply(r)
-        return r.user
-    }
-
-    func setTraits(_ traits: SnagTraits) async throws -> SnagUser {
-        try await ready()
-        let u: SnagUser = try await api.send("PATCH", "sdk/user", body: traits)
-        user = u
-        return u
-    }
-
-    /// Forget the user: new anonymous id, new session.
-    func reset() async throws -> SessionResponse {
-        storage.clearIdentity()
-        api.setUserToken(nil)
+    func openAfterReset() async throws -> SessionResponse {
         user = nil
         return try await open(traits: nil, afterReset: true)
     }
 
+    private func open(traits: SnagTraits?, afterReset: Bool) async throws -> SessionResponse {
+        let g = api.generation
+        // Only join a request made for this same identity: one started before a logout belongs to the old user.
+        if let opening, opening.generation == g { return try await opening.task.value }
+        let anon = anonymousId
+        let pending = storage.pendingIdentify
+        let userId = storage.userId
+        let sendTraits = traits?.isEmpty == false ? traits : (pending?.userId == userId ? pending?.traits : nil)
+        let req = SessionRequest(anonymousId: anon, userId: userId, userHash: storage.userHash,
+                                 traits: sendTraits?.isEmpty == false ? sendTraits : nil,
+                                 device: DeviceInfo.current(deviceId: storage.deviceId))
+        let api = self.api
+        // Set the token inside the shared task: a concurrent caller awaiting `opening` can resume before this one
+        // reaches apply(), and must not send its request without the token. Only for this generation.
+        let task = Task {
+            let r = try await api.send("POST", "sdk/session", body: req, authenticated: false, as: SessionResponse.self)
+            guard api.setUserToken(r.token, generation: g) else { throw IdentityChanged() }
+            return r
+        }
+        opening = (g, task)
+        defer { if opening?.generation == g { opening = nil } }
+        let r: SessionResponse
+        do { r = try await task.value } catch let SnagError.api(status, code, _) where userId != nil
+            && (status == 401 || status == 403) && code == "identity_verification_failed" {
+            // A saved login the server refuses (wrong user hash): drop it rather than never opening a session.
+            Log.error("Snag rejected the saved user's hash; continuing anonymously. Call identify() with a valid hash.")
+            if api.generation == g, storage.userId == userId {
+                storage.userId = nil; storage.userHash = nil; storage.pendingIdentify = nil
+            }
+            return try await open(traits: traits, afterReset: afterReset)
+        }
+        try apply(r, generation: g, anonymousId: anon, afterReset: afterReset)
+        if let userId, storage.pendingIdentify?.userId == userId { storage.pendingIdentify = nil }
+        return r
+    }
+
+    /// Invalidate the rejected token and open a fresh session, for the identity that sent the request only.
+    func reauthenticate(generation g: Int, rejected: String?) async throws -> String {
+        guard api.generation == g else { throw IdentityChanged() }
+        // Someone else already replaced the rejected token for this identity: use theirs.
+        if let t = api.userToken, t != rejected { return t }
+        if opening?.generation != g {
+            api.setUserToken(nil, generation: g)
+            storage.setUserToken(nil, for: anonymousId)
+        }
+        let r = try await open(traits: nil)
+        guard api.generation == g else { throw IdentityChanged() }
+        return r.token
+    }
+
+    var currentUserId: String? { storage.userId }
+
+    /// Identify on the current session. `SnagCore` has already stored the user id and hash (and retired the
+    /// previous identity on a switch), so if this fails offline the next session opens as this user anyway.
+    /// `generation` is the identity when identify() was called; if another identity call came after it, this one
+    /// gives up rather than identify the newer session as the older user.
+    func identify(userId: String, userHash: String?, traits: SnagTraits?, generation: Int? = nil) async throws -> SnagUser {
+        let g = generation ?? api.generation
+        guard api.generation == g, storage.userId == userId else { throw IdentityChanged() }
+        let anon = anonymousId
+        let token = try await ready()
+        guard api.generation == g, storage.userId == userId else { throw IdentityChanged() }
+        let r: SessionResponse
+        do {
+            r = try await api.send("POST", "sdk/identify",
+                                   body: IdentifyRequest(userId: userId, userHash: userHash, traits: traits?.isEmpty == false ? traits : nil),
+                                   as: SessionResponse.self)
+        } catch let SnagError.api(status, _, _) where (400..<500).contains(status) && ![401, 408, 429].contains(status) {
+            if api.generation == g, storage.userId == userId { storage.userId = nil; storage.userHash = nil; storage.pendingIdentify = nil }
+            throw SnagError.api(status: status, code: "identify_rejected", message: "Snag rejected identify(userId:)")
+        } catch let SnagError.api(401, code, message) where code == "identity_verification_failed" {
+            if api.generation == g, storage.userId == userId { storage.userId = nil; storage.userHash = nil; storage.pendingIdentify = nil }
+            throw SnagError.api(status: 401, code: code, message: message)
+        }
+        _ = token
+        guard api.setUserToken(r.token, generation: g) else { throw IdentityChanged() }
+        try apply(r, generation: g, anonymousId: anon)
+        if storage.pendingIdentify?.userId == userId { storage.pendingIdentify = nil }
+        return r.user
+    }
+
+    /// A login saved while offline whose session was already open: send it now (on foreground, before a flush).
+    func resumePendingIdentify() async {
+        guard let p = storage.pendingIdentify, p.userId == storage.userId, api.userToken != nil else { return }
+        _ = try? await identify(userId: p.userId, userHash: storage.userHash, traits: p.traits)
+    }
+
+    func setTraits(_ traits: SnagTraits, generation: Int? = nil) async throws -> SnagUser {
+        let g = generation ?? api.generation
+        guard api.generation == g else { throw IdentityChanged() }
+        try await ready()
+        let u: SnagUser = try await api.send("PATCH", "sdk/user", body: traits)
+        guard api.generation == g else { throw IdentityChanged() }
+        user = u
+        return u
+    }
+
     func setUnreadCount(_ n: Int) { unreadCount = n }
 
-    private func apply(_ r: SessionResponse, afterReset: Bool = false) {
-        api.setUserToken(r.token)
-        storage.setUserToken(r.token, for: anonymousId)
-        storage.deviceId = r.deviceId
+    private func apply(_ r: SessionResponse, generation g: Int, anonymousId anon: String, afterReset: Bool = false) throws {
+        guard api.generation == g else { throw IdentityChanged() }
+        // Saved under the anonymous id the request was made for, never whichever id is current now.
+        storage.setUserToken(r.token, for: anon)
+        if storage.anonymousId == anon { storage.deviceId = r.deviceId }
         user = r.user
         settings = SnagRemoteSettings(raw: r.settings)
         unreadCount = r.unreadCount
-        listeners.forEach { $0(r, afterReset) }
+        listeners.forEach { $0(r, afterReset, g) }
     }
 }

@@ -25,10 +25,14 @@ extension Snag {
                                         from presenter: UIViewController? = nil) {
         guard isConfigured else { Log.error(SnagError.notConfigured.localizedDescription); return }
         guard let host = presenter ?? topViewController() else { Log.error("No view controller to present the messenger from"); return }
-        if let existing = host as? UIHostingController<SnagMessengerView> { existing.dismiss(animated: false) }
         let vc = UIHostingController(rootView: SnagMessengerView(conversationId: conversationId, startNewConversation: startNewConversation))
         vc.modalPresentationStyle = .pageSheet
-        host.present(vc, animated: true)
+        if let existing = host as? UIHostingController<SnagMessengerView>, let below = existing.presentingViewController {
+            // Replace the open messenger: present from what's under it, once it's gone (not from the dismissed one).
+            existing.dismiss(animated: false) { below.present(vc, animated: true) }
+        } else {
+            host.present(vc, animated: true)
+        }
     }
 
     @MainActor
@@ -44,7 +48,11 @@ extension Snag {
     @MainActor
     static func openReplyIfNeeded(_ n: SnagNotification) {
         guard autoOpen.get(), n.kind == .reply, let id = n.conversationId else { return }
-        presentMessenger(conversationId: id)
+        if MessengerRoot.openCount > 0 {
+            NotificationCenter.default.post(name: MessengerRoot.openConversation, object: id)
+        } else {
+            presentMessenger(conversationId: id)
+        }
     }
 }
 

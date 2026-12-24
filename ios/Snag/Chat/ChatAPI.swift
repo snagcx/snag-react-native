@@ -21,13 +21,13 @@ struct ChatAPI: Sendable {
 
     func conversation(_ id: String) async throws -> SnagConversation {
         try await session.ready()
-        return try await api.send("GET", "sdk/conversations/\(id)")
+        return try await api.send("GET", "sdk/conversations/\(id.pathSegment)")
     }
 
     func messages(_ conversationId: String, before: String? = nil, limit: Int = 50) async throws -> MessagePage {
         try await session.ready()
-        var path = "sdk/conversations/\(conversationId)/messages?limit=\(limit)"
-        if let before { path += "&before=\(before)" }
+        var path = "sdk/conversations/\(conversationId.pathSegment)/messages?limit=\(limit)"
+        if let before { path += "&before=\(before.queryValue)" }
         return try await api.send("GET", path)
     }
 
@@ -39,18 +39,18 @@ struct ChatAPI: Sendable {
 
     func send(_ conversationId: String, body: String, attachmentIds: [String], clientId: String) async throws -> SnagMessage {
         try await session.ready()
-        return try await api.send("POST", "sdk/conversations/\(conversationId)/messages",
+        return try await api.send("POST", "sdk/conversations/\(conversationId.pathSegment)/messages",
                                   body: SendBody(body: body, attachment_ids: attachmentIds, client_id: clientId, subject: nil))
     }
 
     func markRead(_ conversationId: String) async throws {
         try await session.ready()
-        try await api.sendVoid("POST", "sdk/conversations/\(conversationId)/read")
+        try await api.sendVoid("POST", "sdk/conversations/\(conversationId.pathSegment)/read")
     }
 
     func rate(_ conversationId: String, rating: Int, comment: String) async throws {
         try await session.ready()
-        try await api.sendVoid("POST", "sdk/conversations/\(conversationId)/csat", body: CSATBody(rating: rating, comment: comment))
+        try await api.sendVoid("POST", "sdk/conversations/\(conversationId.pathSegment)/csat", body: CSATBody(rating: rating, comment: comment))
     }
 
     func upload(data: Data, filename: String, mimeType: String) async throws -> SnagAttachment {

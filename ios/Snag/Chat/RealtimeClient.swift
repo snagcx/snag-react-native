@@ -49,6 +49,9 @@ actor RealtimeClient {
     private var running = false
     private var attempt = 0
     private var loop: Task<Void, Never>?
+    /// Bumped by every start and stop. A loop only touches shared state while its own number is current, so a
+    /// loop that finishes late can't clear a newer connection's socket or connected state.
+    private var connection = 0
     private(set) var isConnected = false
 
     init(api: APIClient, session: SessionManager, bus: RealtimeBus, urlSession: URLSession = .shared) {
@@ -61,11 +64,14 @@ actor RealtimeClient {
     func start() {
         guard !running, !api.gate.isDormant else { return }
         running = true
-        loop = Task { await self.run() }
+        connection += 1
+        let id = connection
+        loop = Task { await self.run(id) }
     }
 
     func stop() {
         running = false
+        connection += 1
         loop?.cancel()
         loop = nil
         task?.cancel(with: .goingAway, reason: nil)
@@ -98,14 +104,20 @@ actor RealtimeClient {
         return c.url
     }
 
-    private func run() async {
-        while running && !Task.isCancelled {
+    private func run(_ id: Int) async {
+        func current() -> Bool { id == connection && running && !Task.isCancelled }
+        while current() {
             if api.gate.isDormant { running = false; return }
             var closeCode: Int?
+            var socket: URLSessionWebSocketTask?
+            let generation = api.generation
             do {
                 let token = try await session.ready()
+                // stop(), a restart or a user change happened while the session opened.
+                guard current(), api.generation == generation else { return }
                 guard let url = Self.socketURL(base: api.baseURL, appKey: api.appKey, token: token) else { return }
                 let t = urlSession.webSocketTask(with: url)
+                socket = t
                 task = t
                 t.resume()
                 let pinger = Task { [weak self] in
@@ -115,31 +127,35 @@ actor RealtimeClient {
                     }
                 }
                 defer { pinger.cancel() }
-                try await receive(t)
+                try await receive(t, id: id, generation: generation)
             } catch {
-                closeCode = task?.closeCode.rawValue
+                closeCode = socket?.closeCode.rawValue // this loop's own socket, not a newer one
                 Log.debug("Realtime disconnected: \(error.localizedDescription) (close \(closeCode ?? 0))")
             }
+            socket?.cancel(with: .goingAway, reason: nil)
+            guard current() else { return }
             task = nil
             setConnected(false)
-            guard running, !Task.isCancelled else { return }
             if closeCode == Self.closeSDKDisabled {
                 api.gate.observe(status: 503, retryAfter: nil, errorCode: "sdk_disabled")
                 running = false
                 return
             }
             if closeCode == Self.closeUnauthorized {
-                _ = try? await session.reauthenticate()
+                _ = try? await session.reauthenticate(generation: generation, rejected: api.userToken)
             }
+            guard current() else { return }
             attempt += 1
             let delay = min(pow(2, Double(min(attempt, 5))), 30) * Double.random(in: 0.8...1.2)
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         }
     }
 
-    private func receive(_ t: URLSessionWebSocketTask) async throws {
+    private func receive(_ t: URLSessionWebSocketTask, id: Int, generation: Int) async throws {
         while running && !Task.isCancelled {
             let msg = try await t.receive()
+            // A retired connection, or one that belonged to a previous user: drop what it delivers.
+            guard id == connection, api.generation == generation else { return }
             let data: Data
             switch msg {
             case .string(let s): data = Data(s.utf8)

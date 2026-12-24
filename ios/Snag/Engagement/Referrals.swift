@@ -406,6 +406,6 @@ extension EngagementAPI {
     /// `status`: `delivered` or `redeemed`.
     func markReward(_ id: String, _ status: String) async throws {
         try await session.ready()
-        try await api.sendVoid("POST", "sdk/referrals/rewards/\(id)/\(status)")
+        try await api.sendVoid("POST", "sdk/referrals/rewards/\(id.pathSegment)/\(status)")
     }
 }
