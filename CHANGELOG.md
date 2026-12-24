@@ -1,3 +1,8 @@
+## 0.2.1 — 2026-12-24
+
+* Bundles the native Snag iOS and Android SDKs 0.2.1: sessions report the build type (`store`, `test` or `debug`), so
+  segments, flag rules and workflows can target TestFlight and other test builds.
+
 ## 0.2.0 — 2026-12-23
 
 * Ad revenue: `Snag.trackAdRevenue({ value, currency, precision?, network?, format, adUnitId?, placement? })` records

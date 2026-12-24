@@ -3,7 +3,7 @@
   "component": {
     "group": "cx.snag",
     "module": "snag-android",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "attributes": {
       "org.gradle.status": "release"
     }
@@ -61,13 +61,13 @@
       ],
       "files": [
         {
-          "name": "snag-android-0.2.0.aar",
-          "url": "snag-android-0.2.0.aar",
-          "size": 1257483,
-          "sha512": "fe5b313f33f0f78c3b0bd8f0b3e9fae37614387423f8ca717570d75427a0e24e1d3d3f423cd4f63074280e3436b4b19ecbc0a260e755cfe0fee28e7b958a9861",
-          "sha256": "0097dde0a13fadb935ca35b4b04a8b4df117a9b7b767ad96803ce7272b053d39",
-          "sha1": "0d2766154b433aab438e1ac868ba93fd001875ac",
-          "md5": "8ad2b3141c580b56bdde23ce23cecb43"
+          "name": "snag-android-0.2.1.aar",
+          "url": "snag-android-0.2.1.aar",
+          "size": 1258321,
+          "sha512": "98b16f5b4818da6bad2f6a41954c1fd1b6cc20f4665e8293e42af3f58c267809db8f33760d9d86292905cec77d2ef844df3d63d0e8bb4eecec572da6fa7f25ba",
+          "sha256": "d3fb82eab95cd701e3687b641cbff15fa1f39a3dc7b350c2b16ae3ca670deb14",
+          "sha1": "e40ef6a06366ac6fb1574feeaba7b4a6fe450ba4",
+          "md5": "5526784561e73e2520640f81134e99c9"
         }
       ]
     },
@@ -165,13 +165,13 @@
       ],
       "files": [
         {
-          "name": "snag-android-0.2.0.aar",
-          "url": "snag-android-0.2.0.aar",
-          "size": 1257483,
-          "sha512": "fe5b313f33f0f78c3b0bd8f0b3e9fae37614387423f8ca717570d75427a0e24e1d3d3f423cd4f63074280e3436b4b19ecbc0a260e755cfe0fee28e7b958a9861",
-          "sha256": "0097dde0a13fadb935ca35b4b04a8b4df117a9b7b767ad96803ce7272b053d39",
-          "sha1": "0d2766154b433aab438e1ac868ba93fd001875ac",
-          "md5": "8ad2b3141c580b56bdde23ce23cecb43"
+          "name": "snag-android-0.2.1.aar",
+          "url": "snag-android-0.2.1.aar",
+          "size": 1258321,
+          "sha512": "98b16f5b4818da6bad2f6a41954c1fd1b6cc20f4665e8293e42af3f58c267809db8f33760d9d86292905cec77d2ef844df3d63d0e8bb4eecec572da6fa7f25ba",
+          "sha256": "d3fb82eab95cd701e3687b641cbff15fa1f39a3dc7b350c2b16ae3ca670deb14",
+          "sha1": "e40ef6a06366ac6fb1574feeaba7b4a6fe450ba4",
+          "md5": "5526784561e73e2520640f81134e99c9"
         }
       ]
     },
@@ -185,13 +185,13 @@
       },
       "files": [
         {
-          "name": "snag-android-0.2.0-sources.jar",
-          "url": "snag-android-0.2.0-sources.jar",
-          "size": 100724,
-          "sha512": "fe0b9d5ad937a259a8264ca39391b917c76f9134457851a65000395cd8bc0fd609d9eeca6c22e6c70ad8804b9670af3ea2aef772346575288d79488de34836d6",
-          "sha256": "7a7e464e3b727d5dc0106ec5371457a336d930be491b593a6b69a7172f9b8b40",
-          "sha1": "d7d3a405e7cbee48ca6c8e7208d7f6607092a91d",
-          "md5": "b6af1522702401970ec05ad607e0570e"
+          "name": "snag-android-0.2.1-sources.jar",
+          "url": "snag-android-0.2.1-sources.jar",
+          "size": 101146,
+          "sha512": "8a9ca0253b24cf42329143d9fee9c7883e965d698b78777d3bd39492ea15ef36d9ed9cb8f064b8708cf6084511506590b9eb4b6131d7826a9f793fdea48eb968",
+          "sha256": "1014bc5347ebe6b9d1f0c666215d343d4276b622f087d0fe1f2ee6944812abc1",
+          "sha1": "780259dacc61f4f61ab8c95c3ebd43ac981ea9f8",
+          "md5": "2337cbfeb372658553906b4700f5fdda"
         }
       ]
     }

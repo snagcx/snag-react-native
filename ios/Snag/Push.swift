@@ -34,13 +34,7 @@ enum PushEnvironment {
         #if targetEnvironment(simulator)
         return true
         #else
-        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
-              let data = try? Data(contentsOf: url),
-              let text = String(data: data, encoding: .isoLatin1),
-              let start = text.range(of: "<plist"), let end = text.range(of: "</plist>") else { return false }
-        let plist = Data(text[start.lowerBound..<end.upperBound].utf8)
-        guard let dict = try? PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any],
-              let ents = dict["Entitlements"] as? [String: Any] else { return false }
+        guard let ents = DeviceInfo.provisioningProfile()?["Entitlements"] as? [String: Any] else { return false }
         return (ents["aps-environment"] as? String) == "development"
         #endif
     }
