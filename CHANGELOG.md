@@ -1,4 +1,4 @@
-## Unreleased
+## 0.2.0 — 2026-12-23
 
 * Ad revenue: `Snag.trackAdRevenue({ value, currency, precision?, network?, format, adUnitId?, placement? })` records
   what one ad impression earned (reserved event `snag_ad_revenue`), so the dashboard shows ad revenue next to
