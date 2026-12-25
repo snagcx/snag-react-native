@@ -3,7 +3,7 @@
   "component": {
     "group": "cx.snag",
     "module": "snag-android",
-    "version": "0.2.1",
+    "version": "0.2.2",
     "attributes": {
       "org.gradle.status": "release"
     }
@@ -61,13 +61,13 @@
       ],
       "files": [
         {
-          "name": "snag-android-0.2.1.aar",
-          "url": "snag-android-0.2.1.aar",
-          "size": 1258321,
-          "sha512": "98b16f5b4818da6bad2f6a41954c1fd1b6cc20f4665e8293e42af3f58c267809db8f33760d9d86292905cec77d2ef844df3d63d0e8bb4eecec572da6fa7f25ba",
-          "sha256": "d3fb82eab95cd701e3687b641cbff15fa1f39a3dc7b350c2b16ae3ca670deb14",
-          "sha1": "e40ef6a06366ac6fb1574feeaba7b4a6fe450ba4",
-          "md5": "5526784561e73e2520640f81134e99c9"
+          "name": "snag-android-0.2.2.aar",
+          "url": "snag-android-0.2.2.aar",
+          "size": 1309264,
+          "sha512": "ccefd7205aaada05ed96cd77ba909a041b17c765aa1715141b1200dd93a587c7829ea6e8077782514dc32f74b4567f34c3ab5bce1c7705bb80b92ede0d26128b",
+          "sha256": "3e47bca525e514f5d5b50897d52278375b082942474c56c444fdb26d2c82d9b5",
+          "sha1": "8e14ea2f2349f0a82bb51a64abbdbcc7db26d17b",
+          "md5": "ce4da4dc8a53cf82cf06e2031e5e53cb"
         }
       ]
     },
@@ -165,13 +165,13 @@
       ],
       "files": [
         {
-          "name": "snag-android-0.2.1.aar",
-          "url": "snag-android-0.2.1.aar",
-          "size": 1258321,
-          "sha512": "98b16f5b4818da6bad2f6a41954c1fd1b6cc20f4665e8293e42af3f58c267809db8f33760d9d86292905cec77d2ef844df3d63d0e8bb4eecec572da6fa7f25ba",
-          "sha256": "d3fb82eab95cd701e3687b641cbff15fa1f39a3dc7b350c2b16ae3ca670deb14",
-          "sha1": "e40ef6a06366ac6fb1574feeaba7b4a6fe450ba4",
-          "md5": "5526784561e73e2520640f81134e99c9"
+          "name": "snag-android-0.2.2.aar",
+          "url": "snag-android-0.2.2.aar",
+          "size": 1309264,
+          "sha512": "ccefd7205aaada05ed96cd77ba909a041b17c765aa1715141b1200dd93a587c7829ea6e8077782514dc32f74b4567f34c3ab5bce1c7705bb80b92ede0d26128b",
+          "sha256": "3e47bca525e514f5d5b50897d52278375b082942474c56c444fdb26d2c82d9b5",
+          "sha1": "8e14ea2f2349f0a82bb51a64abbdbcc7db26d17b",
+          "md5": "ce4da4dc8a53cf82cf06e2031e5e53cb"
         }
       ]
     },
@@ -185,13 +185,33 @@
       },
       "files": [
         {
-          "name": "snag-android-0.2.1-sources.jar",
-          "url": "snag-android-0.2.1-sources.jar",
-          "size": 101146,
-          "sha512": "8a9ca0253b24cf42329143d9fee9c7883e965d698b78777d3bd39492ea15ef36d9ed9cb8f064b8708cf6084511506590b9eb4b6131d7826a9f793fdea48eb968",
-          "sha256": "1014bc5347ebe6b9d1f0c666215d343d4276b622f087d0fe1f2ee6944812abc1",
-          "sha1": "780259dacc61f4f61ab8c95c3ebd43ac981ea9f8",
-          "md5": "2337cbfeb372658553906b4700f5fdda"
+          "name": "snag-android-0.2.2-sources.jar",
+          "url": "snag-android-0.2.2-sources.jar",
+          "size": 108798,
+          "sha512": "8f2694889008bb1181d4fdf2c871d499ada40fa0162267c52e6cfb4991140d7429fe7f8a6b5dfa3ceb6b81178de9bece196c2618564a22bb3a4aa6d2e39d23ff",
+          "sha256": "d608b1f6460ce860e6f5f4c07d0afacc9fdcf5a5d7bfd42f008507d34c3feb78",
+          "sha1": "28990e32bb4b899789b3dca3cb93da0e55c15019",
+          "md5": "0a7ec32544d77ba03164fd9a9262bb9b"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseJavaDocPublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "snag-android-0.2.2-javadoc.jar",
+          "url": "snag-android-0.2.2-javadoc.jar",
+          "size": 680048,
+          "sha512": "db8972ae35b830856a833519c049c899d25f76de867d470fb343b0f106ba8fa3f1f360c15e6ceef764912fdd1529ea3bf4f796534d45b2ecc87e341e47da55b7",
+          "sha256": "1840a1c1b83c057ea1da7bbd2e254459d24e67adc660aa78337be66f6eb2fa4e",
+          "sha1": "98b051d9b3e1b86e6ed70c8227aca831a367b233",
+          "md5": "11672b27dc1d4f10ae136ab997043737"
         }
       ]
     }

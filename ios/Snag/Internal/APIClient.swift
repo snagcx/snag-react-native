@@ -78,8 +78,20 @@ final class APIClient: @unchecked Sendable {
         catch { throw SnagError.decoding("\(path): \(error)") }
     }
 
-    func sendVoid(_ method: String, _ path: String, body: (any Encodable)? = nil) async throws {
-        _ = try await raw(method, path, body: body, authenticated: true, retryAuth: true)
+    func sendVoid(_ method: String, _ path: String, body: (any Encodable)? = nil, tracking: Bool = false) async throws {
+        _ = try await raw(method, path, body: body, authenticated: true, retryAuth: true,
+                          base: tracking ? trackingBaseURL : nil)
+    }
+
+    /// Host for requests that carry tracking data (SnagAds' ad context with device identifiers). It is listed in
+    /// SnagAds' NSPrivacyTrackingDomains, so iOS blocks it until the user allows tracking, while api.snag.cx stays
+    /// reachable for everything else. A custom `apiURL` (tests, self-hosting) is used for both.
+    var trackingBaseURL: URL {
+        guard baseURL.host == "api.snag.cx", var c = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            return baseURL
+        }
+        c.host = "ads.snag.cx"
+        return c.url ?? baseURL
     }
 
     /// Multipart upload (`file` field), e.g. chat attachments.
@@ -96,9 +108,9 @@ final class APIClient: @unchecked Sendable {
     }
 
     /// `path` is already encoded: ids go in through `String.pathSegment` and query values through `queryValue`.
-    func url(_ path: String) throws -> URL {
+    func url(_ path: String, base: URL? = nil) throws -> URL {
         // Paths may carry a query string, which appendingPathComponent would escape.
-        guard let u = URL(string: baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/v1/" + path) else {
+        guard let u = URL(string: (base ?? baseURL).absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/v1/" + path) else {
             throw SnagError.api(status: 0, code: "invalid_url", message: "Couldn't build a URL for this request")
         }
         return u
@@ -106,11 +118,11 @@ final class APIClient: @unchecked Sendable {
 
     private func raw(_ method: String, _ path: String, body: (any Encodable)?, authenticated: Bool,
                      retryAuth: Bool, rawBody: (Data, String)? = nil, timeout: TimeInterval = 30,
-                     pinned: String? = nil) async throws -> Data {
+                     pinned: String? = nil, base: URL? = nil) async throws -> Data {
         try gate.admit(path)
         let (generation, current) = identity.get()
         let sent = pinned ?? current
-        var req = URLRequest(url: try url(path))
+        var req = URLRequest(url: try url(path, base: base))
         req.httpMethod = method
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -140,7 +152,7 @@ final class APIClient: @unchecked Sendable {
             let fresh = try await reauth(generation, sent)
             guard identity.get().generation == generation else { throw IdentityChanged() }
             return try await raw(method, path, body: body, authenticated: authenticated, retryAuth: false,
-                                 rawBody: rawBody, timeout: timeout, pinned: fresh)
+                                 rawBody: rawBody, timeout: timeout, pinned: fresh, base: base)
         }
         throw SnagError.api(status: status, code: env?.error.code ?? "http_\(status)",
                             message: env?.error.message ?? HTTPURLResponse.localizedString(forStatusCode: status))

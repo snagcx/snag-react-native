@@ -1,3 +1,12 @@
+## 0.2.3 — 2026-12-25
+
+* Bundles the native Snag Android SDK 0.2.2 and iOS SDK 0.2.3. Android gets the reliability and privacy fixes iOS got
+  in 0.2.2: logout and user switches take effect at once, even offline; events are only sent as the user who tracked
+  them; one bad event can no longer block the queue; `flush()` fails when events were not delivered. See the
+  [Android changelog](https://github.com/snagcx/snag-android/blob/main/CHANGELOG.md#022--2026-12-24).
+* iOS: with SnagAds, ad context that includes device identifiers goes to `ads.snag.cx`, a dedicated tracking domain
+  listed in the privacy manifest, and only when the user allowed tracking.
+
 ## 0.2.2 — 2026-12-24
 
 * Bundles the native Snag iOS SDK 0.2.2 (Android stays 0.2.1): reliability and privacy fixes from two SDK reviews.
