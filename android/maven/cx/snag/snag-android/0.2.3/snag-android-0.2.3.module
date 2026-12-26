@@ -3,7 +3,7 @@
   "component": {
     "group": "cx.snag",
     "module": "snag-android",
-    "version": "0.2.2",
+    "version": "0.2.3",
     "attributes": {
       "org.gradle.status": "release"
     }
@@ -61,13 +61,13 @@
       ],
       "files": [
         {
-          "name": "snag-android-0.2.2.aar",
-          "url": "snag-android-0.2.2.aar",
-          "size": 1309264,
-          "sha512": "ccefd7205aaada05ed96cd77ba909a041b17c765aa1715141b1200dd93a587c7829ea6e8077782514dc32f74b4567f34c3ab5bce1c7705bb80b92ede0d26128b",
-          "sha256": "3e47bca525e514f5d5b50897d52278375b082942474c56c444fdb26d2c82d9b5",
-          "sha1": "8e14ea2f2349f0a82bb51a64abbdbcc7db26d17b",
-          "md5": "ce4da4dc8a53cf82cf06e2031e5e53cb"
+          "name": "snag-android-0.2.3.aar",
+          "url": "snag-android-0.2.3.aar",
+          "size": 1309259,
+          "sha512": "3d6ce8add37876f4e6fa1eb70f0ad7d93e9c4e4682cf6f1d030831f31d553e784e6cc9415b76c7cafc8373352ca43a7b389b817c5b511e543a180f5324e29cc9",
+          "sha256": "55a060dfe8acbdcb23970e53e2c6f721ab8ec66a69586b7443bec40cc942b028",
+          "sha1": "fba028273866241deb4f52a5b4bd9f428f943d91",
+          "md5": "ae85386806e72927c327508a6f7d27f2"
         }
       ]
     },
@@ -165,13 +165,13 @@
       ],
       "files": [
         {
-          "name": "snag-android-0.2.2.aar",
-          "url": "snag-android-0.2.2.aar",
-          "size": 1309264,
-          "sha512": "ccefd7205aaada05ed96cd77ba909a041b17c765aa1715141b1200dd93a587c7829ea6e8077782514dc32f74b4567f34c3ab5bce1c7705bb80b92ede0d26128b",
-          "sha256": "3e47bca525e514f5d5b50897d52278375b082942474c56c444fdb26d2c82d9b5",
-          "sha1": "8e14ea2f2349f0a82bb51a64abbdbcc7db26d17b",
-          "md5": "ce4da4dc8a53cf82cf06e2031e5e53cb"
+          "name": "snag-android-0.2.3.aar",
+          "url": "snag-android-0.2.3.aar",
+          "size": 1309259,
+          "sha512": "3d6ce8add37876f4e6fa1eb70f0ad7d93e9c4e4682cf6f1d030831f31d553e784e6cc9415b76c7cafc8373352ca43a7b389b817c5b511e543a180f5324e29cc9",
+          "sha256": "55a060dfe8acbdcb23970e53e2c6f721ab8ec66a69586b7443bec40cc942b028",
+          "sha1": "fba028273866241deb4f52a5b4bd9f428f943d91",
+          "md5": "ae85386806e72927c327508a6f7d27f2"
         }
       ]
     },
@@ -185,13 +185,13 @@
       },
       "files": [
         {
-          "name": "snag-android-0.2.2-sources.jar",
-          "url": "snag-android-0.2.2-sources.jar",
-          "size": 108798,
-          "sha512": "8f2694889008bb1181d4fdf2c871d499ada40fa0162267c52e6cfb4991140d7429fe7f8a6b5dfa3ceb6b81178de9bece196c2618564a22bb3a4aa6d2e39d23ff",
-          "sha256": "d608b1f6460ce860e6f5f4c07d0afacc9fdcf5a5d7bfd42f008507d34c3feb78",
-          "sha1": "28990e32bb4b899789b3dca3cb93da0e55c15019",
-          "md5": "0a7ec32544d77ba03164fd9a9262bb9b"
+          "name": "snag-android-0.2.3-sources.jar",
+          "url": "snag-android-0.2.3-sources.jar",
+          "size": 108875,
+          "sha512": "c61b22c606be9f58157068b965fcbe60157267cdc2632a05b5ba4ce4aa4aee351723c255cf5d41b0ae208831a22ff162a0d349c66da419186a14127d86513bbb",
+          "sha256": "6cfc599c260c86775d9b07edf9a20c13155347f228fd4c9428c63e0b948fe818",
+          "sha1": "2293693fea7e54f2cf10a274d81fa6e48818ce56",
+          "md5": "6357af6802d1770196c840bb17031cdd"
         }
       ]
     },
@@ -205,13 +205,13 @@
       },
       "files": [
         {
-          "name": "snag-android-0.2.2-javadoc.jar",
-          "url": "snag-android-0.2.2-javadoc.jar",
-          "size": 680048,
-          "sha512": "db8972ae35b830856a833519c049c899d25f76de867d470fb343b0f106ba8fa3f1f360c15e6ceef764912fdd1529ea3bf4f796534d45b2ecc87e341e47da55b7",
-          "sha256": "1840a1c1b83c057ea1da7bbd2e254459d24e67adc660aa78337be66f6eb2fa4e",
-          "sha1": "98b051d9b3e1b86e6ed70c8227aca831a367b233",
-          "md5": "11672b27dc1d4f10ae136ab997043737"
+          "name": "snag-android-0.2.3-javadoc.jar",
+          "url": "snag-android-0.2.3-javadoc.jar",
+          "size": 680043,
+          "sha512": "ab30aefa5470cbcbd06b6658e89b8b9d48ea507ad4065d438e259e5e058eac8733f40beba4445b2b68d4f818a8bd72e14bef291d26e92aa7fd6dc2ea1b9bf5dd",
+          "sha256": "a77a55ef9c55362b6d3f53e3a5fc46d751ea09522da046b95cad5015f2b40c7e",
+          "sha1": "277fa978507e12780a6f32aa8fc837cc18a7c6d2",
+          "md5": "973446234c8c232d4da8e4d9f1641d31"
         }
       ]
     }

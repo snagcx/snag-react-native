@@ -1,3 +1,8 @@
+## 0.2.4 — 2026-12-25
+
+* Bundles the native Snag Android SDK 0.2.3: in-app messages and messenger replies no longer crash the app on Android
+  when a line starts with a long number followed by a period, such as "18005551234. Call us". iOS SDK stays 0.2.3.
+
 ## 0.2.3 — 2026-12-25
 
 * Bundles the native Snag Android SDK 0.2.2 and iOS SDK 0.2.3. Android gets the reliability and privacy fixes iOS got

@@ -1,6 +1,6 @@
 {
   "name": "@snag/react-native",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "In-app support and engagement for subscription apps: messenger, help center, in-app messages, offers and cancel flow. Bridges the native Snag iOS and Android SDKs for React Native and Expo.",
   "main": "build/index.js",
   "types": "build/index.d.ts",
