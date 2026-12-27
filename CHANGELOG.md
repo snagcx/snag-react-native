@@ -1,3 +1,9 @@
+## 0.2.5 — 2026-12-27
+
+* `Snag.deleteUser()` now works on iOS too (bundles the native Snag iOS SDK 0.2.4): it erases the user's data in Snag,
+  drops their queued events and starts a fresh anonymous user. It used to reject with `unsupported` on iOS. Android
+  SDK stays 0.2.3.
+
 ## 0.2.4 — 2026-12-25
 
 * Bundles the native Snag Android SDK 0.2.3: in-app messages and messenger replies no longer crash the app on Android

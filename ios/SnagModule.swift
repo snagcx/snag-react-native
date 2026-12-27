@@ -80,8 +80,8 @@ public final class SnagModule: Module {
             try await awaitNative { done in Snag.logout(completion: done) }
         }
 
-        AsyncFunction("deleteUser") { () throws in
-            throw SnagException(code: "unsupported", message: "deleteUser isn't available in the iOS SDK yet")
+        AsyncFunction("deleteUser") { () async throws in
+            try await awaitNative { done in Snag.deleteUser(completion: done) }
         }
 
         Function("currentUser") { () -> [String: Any?]? in Snag.currentUser?.js }

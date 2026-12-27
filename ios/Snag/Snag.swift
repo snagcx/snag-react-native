@@ -19,7 +19,7 @@ import UserNotifications
 /// Every method is safe to call from any thread and returns immediately; network work happens in the background.
 /// Methods that report a result take an optional completion, called on the main queue.
 public enum Snag {
-    public static let sdkVersion = "0.2.3"
+    public static let sdkVersion = "0.2.4"
 
     private static let core = Locked<SnagCore?>(nil)
 
@@ -123,6 +123,16 @@ public enum Snag {
                 Task { _ = try? await core.flags.refresh() } // flags for the new anonymous user
             }
             try await core.logout(previousToken: previousToken)
+        }
+    }
+
+    /// In-app account deletion (GDPR): erase this user's data in Snag, drop their queued events, then start a new
+    /// anonymous user, as `logout` does. Call it when the user deletes their account in your app. Fails, and changes
+    /// nothing locally, if Snag can't be reached; call it again.
+    public static func deleteUser(completion: (@MainActor @Sendable (Result<Void, Error>) -> Void)? = nil) {
+        guard let c = requireCore() else { run(completion) { _ in throw SnagError.notConfigured }; return }
+        c.serially(completion) { core in
+            try await core.deleteUser()
         }
     }
 
@@ -565,6 +575,27 @@ final class SnagCore: @unchecked Sendable {
         _ = try await session.openAfterReset()
         lastOpen.set(Date())
         await realtime.stop()
+        await startRealtimeIfForeground()
+        if let token = storage.pushToken { await registerPush(token) }
+    }
+
+    /// Erase on the server first; only then forget the user here, so a failed call leaves everything as it was.
+    func deleteUser() async throws {
+        _ = try await session.ready()
+        try await api.sendVoid("DELETE", "sdk/user/delete")
+        let erased = storage.anonymousId
+        await queue.clear(owner: erased)
+        retireIdentity()
+        if let erased { // erased, not just signed out: nothing is left to send with the old token
+            storage.retiredIdentities.removeAll { $0.anonymousId == erased }
+            storage.setUserToken(nil, for: erased)
+        }
+        defer {
+            flags.endUserChange()
+            Task { _ = try? await flags.refresh() }
+        }
+        _ = try await session.openAfterReset()
+        lastOpen.set(Date())
         await startRealtimeIfForeground()
         if let token = storage.pushToken { await registerPush(token) }
     }

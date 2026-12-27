@@ -303,6 +303,12 @@ actor EventQueue {
         if keep != storage.retiredIdentities { storage.retiredIdentities = keep }
     }
 
+    /// Drop every queued event of one user (`deleteUser`: they were erased, so nothing of theirs is sent).
+    func clear(owner: String?) {
+        drainInbox()
+        removeAll(owner: owner)
+    }
+
     private func removeAll(owner: String?) {
         events.removeAll { $0.owner == owner }
         persist()

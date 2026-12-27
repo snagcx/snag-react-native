@@ -417,8 +417,8 @@ const Snag = {
   },
 
   /**
-   * Erases this user's data in Snag (GDPR), then starts a fresh anonymous session. Android only for now; on iOS
-   * this rejects with code `unsupported`.
+   * Erases this user's data in Snag (GDPR) and drops their queued events, then starts a fresh anonymous session.
+   * Rejects, changing nothing, if Snag can't be reached; call it again.
    */
   deleteUser(): Promise<void> {
     return Native.deleteUser();
