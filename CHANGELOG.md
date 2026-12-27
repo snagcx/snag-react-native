@@ -1,3 +1,10 @@
+## 0.2.6 — 2026-12-27
+
+* SnagAds for Meta conversions, opt-in with the config plugin option `{ "ads": true }`: `SnagAds.enable()`,
+  `setTrackingAllowed`, `isTrackingAllowed` and `Snag.trackingAuthorizationDidChange()`. iOS compiles in the iOS SDK's
+  SnagAds sources and privacy manifest; Android adds `cx.snag:snag-ads`. Without the option nothing changes.
+* Bundles the native Snag Android SDK 0.2.4.
+
 ## 0.2.5 — 2026-12-27
 
 * `Snag.deleteUser()` now works on iOS too (bundles the native Snag iOS SDK 0.2.4): it erases the user's data in Snag,

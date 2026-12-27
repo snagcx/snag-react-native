@@ -13,7 +13,7 @@ iOS 16.4+ (Expo's minimum) · Android 8.0+ (minSdk 26).
 ## Install
 
 ```bash
-npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.5/snag-react-native-0.2.5.tgz
+npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.6/snag-react-native-0.2.6.tgz
 ```
 
 **Expo:** add the config plugin, then rebuild (`npx expo prebuild` or your next EAS build). It raises Android's
@@ -275,6 +275,31 @@ from `onMessage` to show Snag notifications while the app is open on Android.
 
 On Android, the module also picks up a Snag notification tap from the launch intent, including one that arrives
 before `configure` runs.
+
+## Meta conversions (SnagAds, optional)
+
+With SnagAds, Snag forwards installs, trials and purchases to Meta from its servers, so you don't need the Facebook
+SDK. It collects advertising identifiers, so it's off unless you turn it on in the config plugin and rebuild:
+
+```json
+{ "plugins": [["@snag/react-native", { "ads": true }]] }
+```
+
+This adds SnagAds' privacy manifest (tracking) on iOS and the `AD_ID` permission on Android; declare the advertising
+ID in Google Play's Data safety form.
+
+```ts
+import Snag, { SnagAds } from '@snag/react-native';
+
+await SnagAds.enable();
+// iOS: Snag never shows the tracking prompt. Show it yourself, then:
+Snag.trackingAuthorizationDidChange();
+// Your in-app "don't track me" setting:
+await SnagAds.setTrackingAllowed(false);
+```
+
+Without the option, `SnagAds` calls reject with code `ads_not_enabled`. Connect Meta in Snag under
+**Integrations → Meta conversions**.
 
 ## Platform differences
 

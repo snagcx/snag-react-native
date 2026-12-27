@@ -412,6 +412,14 @@ const Snag = {
   },
 
   /** Signs out: flushes events, stops push for this user and starts a fresh anonymous session. */
+  /**
+   * iOS: call after your app showed the App Tracking Transparency prompt and the user answered. With SnagAds on, the
+   * ad context is sent again. Does nothing on Android or without SnagAds.
+   */
+  trackingAuthorizationDidChange(): void {
+    Native.trackingAuthorizationDidChange();
+  },
+
   logout(): Promise<void> {
     return Native.logout();
   },
@@ -755,6 +763,29 @@ const Snag = {
 
 export default Snag;
 export { Snag };
+
+/**
+ * Server-side forwarding to Meta (backend docs/AD_ATTRIBUTION.md §9.3). Opt in with the config plugin option
+ * `["@snag/react-native", { "ads": true }]` and rebuild: it adds the native SnagAds code, its privacy manifest on
+ * iOS and the AD_ID permission on Android. Without it every call rejects with code `ads_not_enabled`.
+ *
+ * Snag never shows the iOS tracking prompt: show it yourself, then call `Snag.trackingAuthorizationDidChange()`.
+ * Only people who allow ad tracking are forwarded.
+ */
+export const SnagAds = {
+  /** Starts sending the device's ad context after each session opens. Call after `Snag.configure`. */
+  enable(): Promise<void> {
+    return Native.adsEnable();
+  },
+  /** Your in-app "don't track me" setting. Persisted; default true. */
+  setTrackingAllowed(allowed: boolean): Promise<void> {
+    return Native.adsSetTrackingAllowed(allowed);
+  },
+  /** The value set with `setTrackingAllowed` (default true). */
+  isTrackingAllowed(): Promise<boolean> {
+    return Native.adsIsTrackingAllowed();
+  },
+};
 
 // --- hooks ----------------------------------------------------------------------------------------------------
 

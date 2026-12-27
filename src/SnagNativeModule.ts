@@ -65,6 +65,10 @@ export declare class SnagNativeModule extends NativeModule<NativeEvents> {
   setTraits(traits: NativeTraits): Promise<SnagUser>;
   logout(): Promise<void>;
   deleteUser(): Promise<void>;
+  trackingAuthorizationDidChange(): void;
+  adsEnable(): Promise<void>;
+  adsSetTrackingAllowed(allowed: boolean): Promise<void>;
+  adsIsTrackingAllowed(): Promise<boolean>;
   currentUser(): SnagUser | null;
   appAccountToken(): string | null;
 

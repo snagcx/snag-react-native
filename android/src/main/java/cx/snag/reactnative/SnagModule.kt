@@ -141,6 +141,12 @@ class SnagModule : Module() {
       await<SnagUser> { Snag.setTraits(traits.toNative(), it) }.toJs()
     }
 
+    // SnagAds (backend docs/AD_ATTRIBUTION.md §9.3); without the plugin option `ads: true` these reject.
+    Function("trackingAuthorizationDidChange") { } // iOS only (App Tracking Transparency)
+    AsyncFunction("adsEnable") { AdsBridge.enable(context) }
+    AsyncFunction("adsSetTrackingAllowed") { allowed: Boolean -> AdsBridge.setTrackingAllowed(allowed) }
+    AsyncFunction("adsIsTrackingAllowed") { AdsBridge.isTrackingAllowed() }
+
     AsyncFunction("logout") Coroutine { -> await<Unit> { Snag.logout(it) } }
 
     AsyncFunction("deleteUser") Coroutine { -> await<Unit> { Snag.deleteUser(it) } }

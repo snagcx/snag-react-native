@@ -76,6 +76,33 @@ public final class SnagModule: Module {
             return try await awaitNative { done in Snag.setTraits(t, completion: done) }.js
         }
 
+        // SnagAds (backend docs/AD_ATTRIBUTION.md §9.3): compiled in only with the Expo plugin option `ads: true`.
+        Function("trackingAuthorizationDidChange") { Snag.trackingAuthorizationDidChange() }
+
+        AsyncFunction("adsEnable") { () throws in
+            #if SNAG_ADS
+            SnagAds.enable()
+            #else
+            throw adsNotEnabled()
+            #endif
+        }
+
+        AsyncFunction("adsSetTrackingAllowed") { (allowed: Bool) throws in
+            #if SNAG_ADS
+            SnagAds.setTrackingAllowed(allowed)
+            #else
+            throw adsNotEnabled()
+            #endif
+        }
+
+        AsyncFunction("adsIsTrackingAllowed") { () throws -> Bool in
+            #if SNAG_ADS
+            return SnagAds.isTrackingAllowed
+            #else
+            throw adsNotEnabled()
+            #endif
+        }
+
         AsyncFunction("logout") { () async throws in
             try await awaitNative { done in Snag.logout(completion: done) }
         }
@@ -459,6 +486,11 @@ private final class ReferralGrants: @unchecked Sendable {
 }
 
 // MARK: - Errors
+
+private func adsNotEnabled() -> SnagException {
+    SnagException(code: "ads_not_enabled", message: "SnagAds isn't in this build. Add the option to the config plugin: "
+                  + "[\"@snag/react-native\", { \"ads\": true }], then rebuild the app (npx expo prebuild).")
+}
 
 final class SnagException: Exception, @unchecked Sendable {
     private let snagCode: String
