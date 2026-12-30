@@ -183,6 +183,16 @@ class SnagModule : Module() {
 
     Function("purchaseRestored") { productId: String? -> Snag.purchaseRestored(productId) }
 
+    // --- games ------------------------------------------------------------------------------------------------
+
+    Function("levelStarted") { level: Int -> Snag.levelStarted(level) }
+    Function("levelCompleted") { level: Int, score: Int? -> Snag.levelCompleted(level, score) }
+    Function("levelFailed") { level: Int, reason: String? -> Snag.levelFailed(level, reason) }
+    Function("levelQuit") { level: Int -> Snag.levelQuit(level) }
+    Function("levelPaused") { Snag.levelPaused() }
+    Function("levelResumed") { Snag.levelResumed() }
+    Function("tutorialCompleted") { seconds: Double? -> Snag.tutorialCompleted(seconds) }
+
     // --- ad revenue -------------------------------------------------------------------------------------------
 
     // The JS side already checked `value` (a plain decimal string > 0) and `currency`; the native SDK queues the

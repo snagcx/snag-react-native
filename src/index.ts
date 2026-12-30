@@ -499,6 +499,48 @@ const Snag = {
     quiet(() => Native.purchaseRestored(opts.productId ?? null));
   },
 
+  // --- games --------------------------------------------------------------------------------------------------
+  // Levels and the tutorial, for the dashboard's game reports. The native SDK counts the attempts and measures the
+  // time, so a game only says what happened: `attempt` goes up each time the same level is started and survives a
+  // relaunch; each start gets at most one ending; `duration_s` leaves out the background and time between
+  // levelPaused() and levelResumed(). Going to the background isn't a quit: if the app is killed mid-level,
+  // `level_quit` is sent on the next launch. Levels are whole numbers from 1.
+
+  /** Records starting a level (`level_started`). Call it again for each retry. */
+  levelStarted(level: number): void {
+    quiet(() => Native.levelStarted(level));
+  },
+
+  /** Records finishing the level (`level_completed`). Ignored, with a warning, unless that level was started. */
+  levelCompleted(level: number, opts: { score?: number } = {}): void {
+    quiet(() => Native.levelCompleted(level, opts.score == null ? null : Math.round(opts.score)));
+  },
+
+  /** Records losing the level (`level_failed`). `reason` is a short name such as `time_up`. */
+  levelFailed(level: number, opts: { reason?: string } = {}): void {
+    quiet(() => Native.levelFailed(level, opts.reason ?? null));
+  },
+
+  /** Records leaving the level before it ended (`level_quit`), for example from a pause menu. */
+  levelQuit(level: number): void {
+    quiet(() => Native.levelQuit(level));
+  },
+
+  /** Stops the level's clock (a pause menu, an ad). Backgrounding the app does this on its own. */
+  levelPaused(): void {
+    quiet(() => Native.levelPaused());
+  },
+
+  /** Starts the level's clock again. */
+  levelResumed(): void {
+    quiet(() => Native.levelResumed());
+  },
+
+  /** Records finishing the tutorial (`tutorial_completed`), with how long it took if you measured it. */
+  tutorialCompleted(opts: { seconds?: number } = {}): void {
+    quiet(() => Native.tutorialCompleted(opts.seconds ?? null));
+  },
+
   // --- attribution ------------------------------------------------------------------------------------------
 
   /**

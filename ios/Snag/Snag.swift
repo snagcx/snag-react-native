@@ -19,7 +19,7 @@ import UserNotifications
 /// Every method is safe to call from any thread and returns immediately; network work happens in the background.
 /// Methods that report a result take an optional completion, called on the main queue.
 public enum Snag {
-    public static let sdkVersion = "0.2.4"
+    public static let sdkVersion = "0.2.5"
 
     private static let core = Locked<SnagCore?>(nil)
 
@@ -269,6 +269,8 @@ final class SnagCore: @unchecked Sendable {
     let flags: FeatureFlags
     /// SKAN / AdAttributionKit conversion values (nil when `SnagOptions.conversionValues` is off).
     let conversions: ConversionValueEngine?
+    /// Levels: attempts, durations and one ending per start (games).
+    private(set) var levels: LevelTracker!
     /// A session opened during this launch (for SnagAds).
     let sessionOpened = Locked(false)
     let shouldShowInApp = Locked<(@MainActor @Sendable (SnagInAppMessage) -> Bool)?>(nil)
@@ -358,6 +360,7 @@ final class SnagCore: @unchecked Sendable {
         flags.sessionId = { sid.get() }
         flags.record = { [weak self] name, props in self?.record(name, props) }
         flags.onChange = { values in Snag.notifyFlagListeners(values) }
+        levels = LevelTracker(storage: storage) { [weak self] name, props, at in self?.record(name, props, at: at) }
     }
 
     struct ConfigResponse: Decodable {
@@ -450,6 +453,7 @@ final class SnagCore: @unchecked Sendable {
         }
         // Synchronously, so events tracked right after configure() already belong to this session.
         beginAnalyticsSession()
+        levels.recoverKilled()
         Task {
             await session.onSession { [weak self] r, afterReset, g in self?.sessionChanged(r, afterReset: afterReset, generation: g) }
             await openSession()
@@ -479,6 +483,7 @@ final class SnagCore: @unchecked Sendable {
         observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.foreground.set(false)
+            self.levels.pause(.background)
             MainActor.assumeIsolated { self.flushInBackground() }
             // Disconnect so the server sees the user offline and sends replies as push notifications.
             Task { await self.realtime.stop() }
@@ -486,6 +491,7 @@ final class SnagCore: @unchecked Sendable {
         observers.append(nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.foreground.set(true)
+            self.levels.resume(.background)
             Task { await self.refreshConfig() }
             // Re-open the session after a long background stint: counts a session and refreshes unread state.
             if let last = self.lastOpen.get(), Date().timeIntervalSince(last) < 30 * 60 {
@@ -527,13 +533,15 @@ final class SnagCore: @unchecked Sendable {
     }
 
     /// Queue an event with this session's context. Cheap; never blocks.
-    func record(_ name: String, _ properties: [String: JSONValue], at date: Date = Date()) {
+    func record(_ name: String, _ properties: [String: JSONValue], at date: Date = Date(),
+                adRevenue: (value: Double, currency: String)? = nil) {
         let ctx = EventContext(appVersion: appVersion, sessionId: sessionId.get())
         // The owner is whoever is signed in when track() is called, not when the event reaches the queue.
         let owner = storage.anonymousId
         let props = JSONValue.sanitized(properties, what: "Event '\(name)'")
         queue.submit(name, properties: props, at: date, context: ctx, owner: owner)
-        conversions?.signal(name, at: date)
+        if let ad = adRevenue { conversions?.adImpression(name, value: ad.value, currency: ad.currency) }
+        else { conversions?.signal(name, at: date) }
     }
 
     /// New analytics session, and `app_opened` when auto-capture is on.
@@ -615,6 +623,7 @@ final class SnagCore: @unchecked Sendable {
         flags.beginUserChange()
         api.newIdentity()
         storage.retireIdentity()
+        levels.reset()
         cachedUser.set(nil)
         setUnread(0)
         sessionOpened.set(false)

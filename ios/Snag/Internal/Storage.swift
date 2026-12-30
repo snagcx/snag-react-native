@@ -48,6 +48,8 @@ protocol SnagStorage: AnyObject, Sendable {
     var installRegistered: Bool { get set }
     /// Conversion-value engine state.
     var conversionState: ConversionState? { get set }
+    /// Game levels: attempts so far and the level being played. Cleared on a user change.
+    var levelState: LevelState? { get set }
     /// The last `GET /v1/sdk/flags` response, served at launch before the first fetch. Cleared on a user change.
     var flags: FlagsSnapshot? { get set }
     /// Identities retired by logout or a user switch whose queued events haven't been sent yet.
@@ -179,6 +181,13 @@ final class DefaultStorage: SnagStorage, @unchecked Sendable {
             else { defaults.removeObject(forKey: prefix + "skan_state") }
         }
     }
+    var levelState: LevelState? {
+        get { defaults.data(forKey: prefix + "levels").flatMap { try? JSONDecoder().decode(LevelState.self, from: $0) } }
+        set {
+            if let v = newValue, let d = try? JSONEncoder().encode(v) { defaults.set(d, forKey: prefix + "levels") }
+            else { defaults.removeObject(forKey: prefix + "levels") }
+        }
+    }
     var flags: FlagsSnapshot? {
         get { defaults.data(forKey: prefix + "flags").flatMap { try? JSONDecoder().decode(FlagsSnapshot.self, from: $0) } }
         set {
@@ -262,6 +271,7 @@ final class MemoryStorage: SnagStorage, @unchecked Sendable {
     var attributionIneligible = false
     var installRegistered = false
     var conversionState: ConversionState?
+    var levelState: LevelState?
     var flags: FlagsSnapshot?
     var retiredIdentities: [RetiredIdentity] = []
     var pendingIdentify: PendingIdentify?

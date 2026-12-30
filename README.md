@@ -13,7 +13,7 @@ iOS 16.4+ (Expo's minimum) · Android 8.0+ (minSdk 26).
 ## Install
 
 ```bash
-npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.6/snag-react-native-0.2.6.tgz
+npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.7/snag-react-native-0.2.7.tgz
 ```
 
 **Expo:** add the config plugin, then rebuild (`npx expo prebuild` or your next EAS build). It raises Android's
@@ -174,6 +174,26 @@ With React Navigation, call `Snag.screen(route.name)` from the container's `onSt
 Each session start (launch, or return after 30+ minutes) records `app_opened` with `first_open` on a new install.
 Every event, `track()` included, carries the app version (without the build number) and a session id. Purchases
 themselves come from the App Store and Google Play, not from these calls.
+
+### Games: levels
+
+For the dashboard's game reports (Settings → Game reports). Say what happened; the SDK counts attempts and measures the
+time:
+
+```ts
+Snag.levelStarted(3); // each retry too
+Snag.levelCompleted(3, { score: 1200 }); // or levelFailed(3, { reason: 'time_up' }), or levelQuit(3)
+Snag.levelPaused(); // your pause menu, or while an ad plays
+Snag.levelResumed();
+Snag.tutorialCompleted({ seconds: 41 });
+```
+
+- **Attempts** go up each time the same level is started, and survive a relaunch.
+- Each start gets **at most one ending**. An ending without a matching start is ignored, with a warning in the log.
+- **Duration** leaves out time in the background and time between `levelPaused()` and `levelResumed()`.
+- Going to the background isn't a quit. If the app is killed mid-level, `level_quit` is sent on the next launch.
+
+[Game analytics guide](https://docs.snag.cx/guides/game-analytics)
 
 ### Ad revenue (AdMob)
 

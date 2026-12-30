@@ -37,7 +37,9 @@ extension Snag {
             Log.warning("trackAdRevenue ignored: the value must be above zero and the currency a 3-letter code")
             return
         }
-        c.record(adRevenueEvent, props)
+        // For conversion values too, when the app's SKAN schema counts ad revenue (the Game preset).
+        c.record(adRevenueEvent, props, adRevenue: (NSDecimalNumber(decimal: value).doubleValue,
+                                                    currency.trimmingCharacters(in: .whitespaces).uppercased()))
     }
 
     /// The same, taking AdMob's `GADAdValue` fields as they come: `value` (NSDecimalNumber) and the raw

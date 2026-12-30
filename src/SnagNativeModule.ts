@@ -87,6 +87,14 @@ export declare class SnagNativeModule extends NativeModule<NativeEvents> {
   ): void;
   purchaseRestored(productId: string | null): void;
 
+  levelStarted(level: number): void;
+  levelCompleted(level: number, score: number | null): void;
+  levelFailed(level: number, reason: string | null): void;
+  levelQuit(level: number): void;
+  levelPaused(): void;
+  levelResumed(): void;
+  tutorialCompleted(seconds: number | null): void;
+
   setAttribution(data: Record<string, SnagJSONValue>, provider: SnagAttributionProvider): void;
 
   /** `value`: a plain decimal string in major units (JS already checked it's > 0). */

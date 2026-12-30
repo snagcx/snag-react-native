@@ -154,6 +154,13 @@ final class ConversionValueEngine: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// One ad impression. Its revenue counts only when the schema says so (`ad_revenue`, as in the Game preset), so
+    /// apps on the subscription default keep the values they already report.
+    func adImpression(_ name: String, value: Double, currency: String) {
+        let counts = schema()?.adRevenue == true
+        signal(name, revenue: counts ? value : nil, currency: counts ? currency : nil)
+    }
+
     /// A StoreKit transaction (`Transaction.updates` or the launch-time entitlements pass). Counted in the window
     /// the SDK sees it in (conversion-value updates always apply to the current window).
     func transaction(_ t: TransactionDetails) {

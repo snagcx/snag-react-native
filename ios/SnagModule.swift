@@ -153,6 +153,16 @@ public final class SnagModule: Module {
             Snag.purchaseRestored(productId: productId)
         }
 
+        // MARK: Games
+
+        Function("levelStarted") { (level: Int) in Snag.levelStarted(level) }
+        Function("levelCompleted") { (level: Int, score: Int?) in Snag.levelCompleted(level, score: score) }
+        Function("levelFailed") { (level: Int, reason: String?) in Snag.levelFailed(level, reason: reason) }
+        Function("levelQuit") { (level: Int) in Snag.levelQuit(level) }
+        Function("levelPaused") { Snag.levelPaused() }
+        Function("levelResumed") { Snag.levelResumed() }
+        Function("tutorialCompleted") { (seconds: Double?) in Snag.tutorialCompleted(seconds: seconds) }
+
         // MARK: Ad revenue
 
         /// The JS side already checked `value` (a plain decimal string > 0) and `currency`; the native SDK queues the

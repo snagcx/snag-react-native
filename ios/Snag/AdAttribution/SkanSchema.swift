@@ -66,8 +66,10 @@ struct SkanSchema: Codable, Equatable, Sendable {
     /// USD (the schema currency) per 1 unit of each currency.
     var fx: [String: Double]
     var windows: [Window]
+    /// Ad revenue (`trackAdRevenue`) counts as revenue. Absent (false) in the subscription default.
+    var adRevenue: Bool = false
 
-    enum CodingKeys: String, CodingKey { case version, template, currency, fx, windows }
+    enum CodingKeys: String, CodingKey { case version, template, currency, fx, windows, adRevenue = "ad_revenue" }
 
     init(version: Int, template: String?, currency: String, fx: [String: Double], windows: [Window]) {
         self.version = version; self.template = template; self.currency = currency; self.fx = fx; self.windows = windows
@@ -80,6 +82,7 @@ struct SkanSchema: Codable, Equatable, Sendable {
         currency = try c.decodeIfPresent(String.self, forKey: .currency) ?? "USD"
         fx = try c.decodeIfPresent([String: Double].self, forKey: .fx) ?? [:]
         windows = try c.decode([Window].self, forKey: .windows).sorted { $0.index < $1.index }
+        adRevenue = (try? c.decodeIfPresent(Bool.self, forKey: .adRevenue)) ?? false
     }
 
     /// What the SDK can evaluate: version 1 and exactly windows 0, 1, 2 (the server validates the rest on save).

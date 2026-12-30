@@ -12,6 +12,13 @@ const mockNative = {
   onboardingStep: jest.fn(),
   onboardingCompleted: jest.fn(),
   paywallViewed: jest.fn(),
+  levelStarted: jest.fn(),
+  levelCompleted: jest.fn(),
+  levelFailed: jest.fn(),
+  levelQuit: jest.fn(),
+  levelPaused: jest.fn(),
+  levelResumed: jest.fn(),
+  tutorialCompleted: jest.fn(),
   paywallClosed: jest.fn(),
   purchaseRestored: jest.fn(),
   setAttribution: jest.fn(),
@@ -96,6 +103,28 @@ describe('configure', () => {
   it('passes autoCapture through', async () => {
     await Snag.configure('pk_test_1', { autoCapture: false });
     expect(mockNative.configure).toHaveBeenCalledWith('pk_test_1', expect.objectContaining({ autoCapture: false }));
+  });
+});
+
+describe('games', () => {
+  it('forwards each call with nulls for missing options', () => {
+    Snag.levelStarted(3);
+    Snag.levelPaused();
+    Snag.levelResumed();
+    Snag.levelFailed(3, { reason: 'time_up' });
+    Snag.levelFailed(3);
+    Snag.levelCompleted(3, { score: 1200.4 });
+    Snag.levelCompleted(3);
+    Snag.levelQuit(4);
+    Snag.tutorialCompleted({ seconds: 41.2 });
+    Snag.tutorialCompleted();
+    expect(mockNative.levelStarted.mock.calls).toEqual([[3]]);
+    expect(mockNative.levelPaused).toHaveBeenCalledTimes(1);
+    expect(mockNative.levelResumed).toHaveBeenCalledTimes(1);
+    expect(mockNative.levelFailed.mock.calls).toEqual([[3, 'time_up'], [3, null]]);
+    expect(mockNative.levelCompleted.mock.calls).toEqual([[3, 1200], [3, null]]);
+    expect(mockNative.levelQuit.mock.calls).toEqual([[4]]);
+    expect(mockNative.tutorialCompleted.mock.calls).toEqual([[41.2], [null]]);
   });
 });
 
