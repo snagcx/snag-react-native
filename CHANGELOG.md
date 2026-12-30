@@ -1,3 +1,9 @@
+## 0.2.8 — 2026-12-30
+
+* iOS: fixed `app_opened` sometimes being recorded twice on a cold launch when the first request to Snag was slow or
+  failed. That inflated session counts and conversion value rules that count opens.
+* Bundles the native Snag iOS SDK 0.2.6. The Android SDK stays 0.2.5.
+
 ## 0.2.7 — 2026-12-29
 
 * Games: `Snag.levelStarted`, `levelCompleted`, `levelFailed`, `levelQuit`, `levelPaused`, `levelResumed` and

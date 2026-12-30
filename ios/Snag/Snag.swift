@@ -19,7 +19,7 @@ import UserNotifications
 /// Every method is safe to call from any thread and returns immediately; network work happens in the background.
 /// Methods that report a result take an optional completion, called on the main queue.
 public enum Snag {
-    public static let sdkVersion = "0.2.5"
+    public static let sdkVersion = "0.2.6"
 
     private static let core = Locked<SnagCore?>(nil)
 
@@ -294,7 +294,9 @@ final class SnagCore: @unchecked Sendable {
     let onNotificationOpened = Locked<(@MainActor @Sendable (SnagNotification) -> Void)?>(nil)
     private var flushTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
-    private let lastOpen = Locked<Date?>(nil)
+    let lastOpen = Locked<Date?>(nil)
+    /// When the current analytics session began. `lastOpen` is only set once the server has answered.
+    let analyticsStartedAt = Locked<Date?>(nil)
     /// Current analytics session (new at each `openSession`), sent as event context.
     let sessionId = Locked<String?>(nil)
     let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""
@@ -489,20 +491,26 @@ final class SnagCore: @unchecked Sendable {
             Task { await self.realtime.stop() }
         })
         observers.append(nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self else { return }
-            self.foreground.set(true)
-            self.levels.resume(.background)
-            Task { await self.refreshConfig() }
-            // Re-open the session after a long background stint: counts a session and refreshes unread state.
-            if let last = self.lastOpen.get(), Date().timeIntervalSince(last) < 30 * 60 {
-                Task { await self.flags.refreshIfDue() }
-                Task { await self.startRealtimeIfForeground(); await self.inApp.refresh() }
-                return
-            }
-            self.beginAnalyticsSession()
-            Task { await self.openSession(); await self.startRealtimeIfForeground() }
+            self?.enterForeground()
         })
         #endif
+    }
+
+    func enterForeground() {
+        foreground.set(true)
+        levels.resume(.background)
+        Task { await self.refreshConfig() }
+        func recent(_ date: Date?) -> Bool { date.map { Date().timeIntervalSince($0) < 30 * 60 } ?? false }
+        if recent(lastOpen.get()) {
+            Task { await self.flags.refreshIfDue() }
+            Task { await self.startRealtimeIfForeground(); await self.inApp.refresh() }
+            return
+        }
+        // Re-open the session after a long background stint: counts a session and refreshes unread state.
+        // Apps with scenes (SwiftUI) also get this notification during launch, while the launch's own session is
+        // still opening, and a launch without network never opened one: neither is a second session.
+        if !recent(analyticsStartedAt.get()) { beginAnalyticsSession() }
+        Task { await self.openSession(); await self.startRealtimeIfForeground() }
     }
 
     func startRealtimeIfForeground() async {
@@ -547,6 +555,7 @@ final class SnagCore: @unchecked Sendable {
     /// New analytics session, and `app_opened` when auto-capture is on.
     func beginAnalyticsSession() {
         sessionId.set(UUID().uuidString.lowercased())
+        analyticsStartedAt.set(Date())
         paywallShownAt.set([:])
         guard options.autoCapture else { return }
         let first = !storage.appOpenedBefore
