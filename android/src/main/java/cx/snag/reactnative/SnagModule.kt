@@ -111,6 +111,7 @@ class SnagModule : Module() {
         logLevel = logLevel(options.logLevel),
         observePurchases = options.observePurchases,
         autoCapture = options.autoCapture,
+        analyticsEnabled = options.analyticsEnabled,
       )
       // Passing the activity lets in-app messages show over the screen that's already open.
       val activity = appContext.currentActivity
@@ -143,6 +144,8 @@ class SnagModule : Module() {
 
     // SnagAds (backend docs/AD_ATTRIBUTION.md §9.3); without the plugin option `ads: true` these reject.
     Function("trackingAuthorizationDidChange") { } // iOS only (App Tracking Transparency)
+    Function("setAnalyticsEnabled") { enabled: Boolean -> Snag.setAnalyticsEnabled(enabled) }
+    Function("isAnalyticsEnabled") { -> Snag.isAnalyticsEnabled }
     AsyncFunction("adsEnable") { AdsBridge.enable(context) }
     AsyncFunction("adsSetTrackingAllowed") { allowed: Boolean -> AdsBridge.setTrackingAllowed(allowed) }
     AsyncFunction("adsIsTrackingAllowed") { AdsBridge.isTrackingAllowed() }
@@ -416,6 +419,7 @@ class OptionsRecord : Record {
   @Field val autoCapture: Boolean = true
   /** iOS only (SKAdNetwork); accepted here so both platforms take the same options. */
   @Field val conversionValues: Boolean = true
+  @Field val analyticsEnabled: Boolean = true
 }
 
 class TraitsRecord : Record {

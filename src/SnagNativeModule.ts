@@ -28,6 +28,7 @@ export interface NativeOptions {
   apnsSandbox: boolean | null;
   autoCapture: boolean;
   conversionValues: boolean;
+  analyticsEnabled: boolean;
 }
 
 export interface NativeTraits {
@@ -67,6 +68,8 @@ export declare class SnagNativeModule extends NativeModule<NativeEvents> {
   logout(): Promise<void>;
   deleteUser(): Promise<void>;
   trackingAuthorizationDidChange(): void;
+  setAnalyticsEnabled(enabled: boolean): void;
+  isAnalyticsEnabled(): boolean;
   adsEnable(): Promise<void>;
   adsSetTrackingAllowed(allowed: boolean): Promise<void>;
   adsIsTrackingAllowed(): Promise<boolean>;

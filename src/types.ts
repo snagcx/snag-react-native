@@ -39,6 +39,12 @@ export interface SnagOptions {
    * should, or they overwrite each other. Default true.
    */
   conversionValues?: boolean;
+  /**
+   * Whether analytics and ads data is collected before your app has called `Snag.setAnalyticsEnabled`. Set false to
+   * collect nothing until the user consents. Once `setAnalyticsEnabled` has been called, its value is remembered
+   * and this is ignored. Default true.
+   */
+  analyticsEnabled?: boolean;
 }
 
 /**

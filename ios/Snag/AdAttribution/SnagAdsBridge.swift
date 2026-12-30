@@ -16,6 +16,8 @@ extension Snag {
         case sessionOpened
         /// `Snag.trackingAuthorizationDidChange()` was called.
         case trackingAuthorizationChanged
+        /// `Snag.setAnalyticsEnabled(_:)` changed the user's choice.
+        case analyticsChoiceChanged
     }
 
     private static let listeners = Locked<[@Sendable (Event) -> Void]>([])
@@ -30,6 +32,9 @@ extension Snag {
     }
 
     public static var isConfigured: Bool { Snag.current != nil }
+
+    /// False while the user has analytics and ads data switched off (`Snag.setAnalyticsEnabled`): send no ad context.
+    public static var isAnalyticsEnabled: Bool { Snag.current?.analyticsOn.get() ?? false }
 
     /// True once this launch's session opened.
     public static var isSessionOpen: Bool { Snag.current?.sessionOpened.get() ?? false }
@@ -48,6 +53,7 @@ extension Snag {
     /// blocks until the user allows tracking. A status-only body goes to the regular API host.
     public static func sendAdContext<Body: Encodable & Sendable>(_ body: Body, tracking: Bool = false) async throws {
         guard let c = Snag.current else { throw SnagError.notConfigured }
+        guard c.analyticsOn.get() else { return }
         try await c.session.ready()
         try await c.api.sendVoid("POST", "sdk/ad-context", body: body, tracking: tracking)
     }

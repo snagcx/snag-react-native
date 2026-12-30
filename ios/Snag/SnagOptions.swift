@@ -29,17 +29,22 @@ public struct SnagOptions: Sendable {
     /// Turn off if another SDK (an MMP, or the Meta/TikTok SDK with SKAN on) already sets conversion values: only one
     /// component in an app may.
     public var conversionValues: Bool
+    /// Whether analytics and ads data is collected before the app has called `Snag.setAnalyticsEnabled(_:)`. Set
+    /// false to collect nothing until the user consents. Once `setAnalyticsEnabled` has been called, its value is
+    /// remembered and this is ignored. Default true.
+    public var analyticsEnabled: Bool
 
     public init(apiURL: URL = URL(string: "https://api.snag.cx")!, flushInterval: TimeInterval = 15, flushAt: Int = 20,
                 maxQueuedEvents: Int = 1000, apnsSandbox: Bool? = nil, logLevel: SnagLogLevel = .warning,
                 observePurchases: Bool = true, collectAppleAdsAttribution: Bool = true, autoCapture: Bool = true,
-                conversionValues: Bool = true) {
+                conversionValues: Bool = true, analyticsEnabled: Bool = true) {
         self.apiURL = apiURL; self.flushInterval = flushInterval; self.flushAt = flushAt
         self.maxQueuedEvents = maxQueuedEvents; self.apnsSandbox = apnsSandbox; self.logLevel = logLevel
         self.observePurchases = observePurchases
         self.collectAppleAdsAttribution = collectAppleAdsAttribution
         self.autoCapture = autoCapture
         self.conversionValues = conversionValues
+        self.analyticsEnabled = analyticsEnabled
     }
 }
 

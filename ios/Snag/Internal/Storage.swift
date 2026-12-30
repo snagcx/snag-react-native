@@ -37,6 +37,9 @@ protocol SnagStorage: AnyObject, Sendable {
     var attributionPending: [PendingAttribution] { get set }
     /// An `app_opened` was recorded on this install (so the next isn't `first_open`).
     var appOpenedBefore: Bool { get set }
+    /// The user's answer from `Snag.setAnalyticsEnabled`; nil until the app has called it. Per install, like the
+    /// install time: logout doesn't reset it.
+    var analyticsChoice: Bool? { get set }
     /// Ad attribution (backend docs/AD_ATTRIBUTION.md §1, §3.2): the first launch the SDK saw on this install and a
     /// lowercase UUID for the install. Per install, so logout (`clearIdentity`) never touches them.
     var installTime: Date? { get set }
@@ -161,6 +164,13 @@ final class DefaultStorage: SnagStorage, @unchecked Sendable {
         get { defaults.bool(forKey: prefix + "app_opened") }
         set { defaults.set(newValue, forKey: prefix + "app_opened") }
     }
+    var analyticsChoice: Bool? {
+        get { defaults.object(forKey: prefix + "analytics_choice") as? Bool }
+        set {
+            if let v = newValue { defaults.set(v, forKey: prefix + "analytics_choice") }
+            else { defaults.removeObject(forKey: prefix + "analytics_choice") }
+        }
+    }
     var installTime: Date? {
         get { defaults.object(forKey: prefix + "install_time") as? Date }
         set { defaults.set(newValue, forKey: prefix + "install_time") }
@@ -266,6 +276,7 @@ final class MemoryStorage: SnagStorage, @unchecked Sendable {
     var attributionSent: [String] = []
     var attributionPending: [PendingAttribution] = []
     var appOpenedBefore = false
+    var analyticsChoice: Bool?
     var installTime: Date?
     var installId: String?
     var attributionIneligible = false

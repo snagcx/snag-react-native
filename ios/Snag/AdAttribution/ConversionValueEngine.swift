@@ -55,16 +55,20 @@ final class ConversionValueEngine: @unchecked Sendable {
     private let storage: SnagStorage
     private let updater: ConversionValueUpdater
     private let schema: @Sendable () -> SkanSchema?
+    /// False while the user has analytics switched off: no conversion values are set.
+    private let allowed: @Sendable () -> Bool
     private let now: @Sendable () -> Date
     private let calendar: Calendar
     private let lock = NSLock()
     private var state: ConversionState
 
     init(storage: SnagStorage, updater: ConversionValueUpdater, schema: @escaping @Sendable () -> SkanSchema?,
+         allowed: @escaping @Sendable () -> Bool = { true },
          now: @escaping @Sendable () -> Date = { Date() }, calendar: Calendar = .current) {
         self.storage = storage
         self.updater = updater
         self.schema = schema
+        self.allowed = allowed
         self.now = now
         self.calendar = calendar
         var s = storage.conversionState ?? .initial
@@ -87,7 +91,7 @@ final class ConversionValueEngine: @unchecked Sendable {
     /// until it succeeds once. A retry sends window 0's current values, never lower ones: a value set since the
     /// failed attempt (which registers the install too) must not be lowered back to 0.
     func registerInstallIfNeeded() {
-        guard let install = installTime, !storage.installRegistered else { return }
+        guard allowed(), let install = installTime, !storage.installRegistered else { return }
         let hours = now().timeIntervalSince(install) / 3600
         guard Self.window(hoursSinceInstall: hours) == 0 else { return }
         let storage = self.storage
@@ -105,7 +109,7 @@ final class ConversionValueEngine: @unchecked Sendable {
     /// currency); `transactionId` dedupes StoreKit signals.
     func signal(_ name: String, at date: Date? = nil, revenue: Double? = nil, currency: String? = nil,
                 transactionId: String? = nil) {
-        guard let install = installTime, let schema = schema() else { return }
+        guard allowed(), let install = installTime, let schema = schema() else { return }
         let at = date ?? now()
         let hours = at.timeIntervalSince(install) / 3600
         guard let win = Self.window(hoursSinceInstall: hours), let spec = schema.window(win) else { return }

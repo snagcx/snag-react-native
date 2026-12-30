@@ -19,7 +19,7 @@ import UserNotifications
 /// Every method is safe to call from any thread and returns immediately; network work happens in the background.
 /// Methods that report a result take an optional completion, called on the main queue.
 public enum Snag {
-    public static let sdkVersion = "0.2.8"
+    public static let sdkVersion = "0.2.9"
 
     private static let core = Locked<SnagCore?>(nil)
 
@@ -146,6 +146,27 @@ public enum Snag {
         get { core.get()?.onUserChange.get() ?? nil }
         set { core.get()?.onUserChange.set(newValue) }
     }
+
+    // MARK: Consent
+
+    /// Turns analytics and ads data on or off for this user, for your consent screen. The choice is remembered
+    /// across launches (per install; logout doesn't reset it).
+    ///
+    /// Off stops events (`track`, screens, onboarding, paywalls, levels, `app_opened`), ad revenue, attribution
+    /// (Apple Ads, `setAttribution`), SKAdNetwork conversion values and the `SnagAds` ad context, and deletes
+    /// events that were still waiting to be sent. Support chat, the help center, in-app messages, offers, the
+    /// cancel flow, referrals, feature flags, push and subscription status keep working, so a session is still
+    /// opened. It doesn't delete what Snag already has: use `deleteUser()` for that.
+    ///
+    /// To collect nothing until the user agrees, configure with `SnagOptions(analyticsEnabled: false)` and call
+    /// `setAnalyticsEnabled(true)` when they do.
+    public static func setAnalyticsEnabled(_ enabled: Bool) {
+        guard let c = requireCore() else { return }
+        c.setAnalyticsEnabled(enabled)
+    }
+
+    /// Whether analytics and ads data is being collected. False before `configure`.
+    public static var isAnalyticsEnabled: Bool { core.get()?.analyticsOn.get() ?? false }
 
     // MARK: Events
 
@@ -275,6 +296,8 @@ final class SnagCore: @unchecked Sendable {
     private(set) var levels: LevelTracker!
     /// A session opened during this launch (for SnagAds).
     let sessionOpened = Locked(false)
+    /// The user's analytics and ads choice (see `setAnalyticsEnabled`).
+    let analyticsOn: Locked<Bool>
     let shouldShowInApp = Locked<(@MainActor @Sendable (SnagInAppMessage) -> Bool)?>(nil)
     let onDeepLink = Locked<(@MainActor @Sendable (URL) -> Bool)?>(nil)
     let onPaywallRequested = Locked<(@MainActor @Sendable (String?) -> Void)?>(nil)
@@ -332,9 +355,12 @@ final class SnagCore: @unchecked Sendable {
         chat = ChatAPI(api: api, session: session)
         engagement = EngagementAPI(api: api, session: session)
         let config = remoteConfig
+        let analytics = Locked(storage.analyticsChoice ?? options.analyticsEnabled)
+        analyticsOn = analytics
         let engine = options.conversionValues
             ? ConversionValueEngine(storage: storage, updater: conversionUpdater,
-                                    schema: { config.get().skan ?? SkanSchema.bundledDefault })
+                                    schema: { config.get().skan ?? SkanSchema.bundledDefault },
+                                    allowed: { analytics.get() })
             : nil
         conversions = engine
         let user = cachedUser
@@ -347,8 +373,9 @@ final class SnagCore: @unchecked Sendable {
                                            let w0 = engine?.window0
                                            return AppleAdsAttribution.mayFetchToken(conversionValues: engine != nil, osBelow16_6: below166,
                                                                                     lastFine: w0?.fine ?? 0, lastCoarse: w0?.coarse ?? .low)
-                                       })
-        attribution = AttributionReporter(api: api, session: session, storage: storage)
+                                       },
+                                       allowed: { analytics.get() })
+        attribution = AttributionReporter(api: api, session: session, storage: storage, allowed: { analytics.get() })
         flags = FeatureFlags(api: api, session: session, storage: storage)
         api.reauthenticate = { [weak self] g, rejected in
             guard let self else { throw SnagError.notConfigured }
@@ -563,6 +590,7 @@ final class SnagCore: @unchecked Sendable {
     /// Queue an event with this session's context. Cheap; never blocks.
     func record(_ name: String, _ properties: [String: JSONValue], at date: Date = Date(),
                 adRevenue: (value: Double, currency: String)? = nil) {
+        guard analyticsOn.get() else { return }
         let ctx = EventContext(appVersion: appVersion, sessionId: sessionId.get())
         // The owner is whoever is signed in when track() is called, not when the event reaches the queue.
         let owner = storage.anonymousId
@@ -577,7 +605,12 @@ final class SnagCore: @unchecked Sendable {
         sessionId.set(UUID().uuidString.lowercased())
         analyticsStartedAt.set(Date())
         paywallShownAt.set([:])
-        guard options.autoCapture else { return }
+        recordAppOpened()
+    }
+
+    /// `app_opened` for the current analytics session, when auto-capture and analytics are on.
+    private func recordAppOpened() {
+        guard options.autoCapture, analyticsOn.get() else { return }
         let first = !storage.appOpenedBefore
         storage.appOpenedBefore = true
         record("app_opened", ["first_open": .bool(first)])
@@ -614,6 +647,33 @@ final class SnagCore: @unchecked Sendable {
         await realtime.stop()
         await startRealtimeIfForeground()
         if let token = storage.pushToken { await registerPush(token) }
+    }
+
+    /// The user's analytics and ads choice. Off: no events, attribution, ad revenue or conversion values, and
+    /// whatever was still waiting to be sent is deleted. Support, messages, offers and flags are not affected.
+    func setAnalyticsEnabled(_ enabled: Bool) {
+        storage.analyticsChoice = enabled
+        let was = analyticsOn.get()
+        analyticsOn.set(enabled)
+        guard was != enabled else { return }
+        if enabled {
+            Log.info("Analytics switched on")
+            // This launch counts from now: its app_opened, then what waited for consent.
+            recordAppOpened()
+            conversions?.registerInstallIfNeeded()
+            if sessionOpened.get() {
+                if options.collectAppleAdsAttribution {
+                    let ads = appleAds
+                    Task.detached(priority: .utility) { await ads.reportIfNeeded() }
+                }
+            }
+        } else {
+            Log.info("Analytics switched off")
+            let q = queue
+            let owners = [storage.anonymousId] + storage.retiredIdentities.map { Optional($0.anonymousId) }
+            Task { for o in owners { await q.clear(owner: o) } }
+        }
+        SnagAdsBridge.emit(.analyticsChoiceChanged)
     }
 
     /// Erase on the server first; only then forget the user here, so a failed call leaves everything as it was.

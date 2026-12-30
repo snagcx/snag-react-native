@@ -14,7 +14,7 @@ iOS 16.4+ (Expo's minimum) · Android 8.0+ (minSdk 26). Built and tested with Ex
 ## Install
 
 ```bash
-npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.10/snag-react-native-0.2.10.tgz
+npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.11/snag-react-native-0.2.11.tgz
 ```
 
 **Expo:** add the config plugin, then rebuild (`npx expo prebuild` or your next EAS build). It raises Android's
@@ -321,6 +321,25 @@ await SnagAds.setTrackingAllowed(false);
 
 Without the option, `SnagAds` calls reject with code `ads_not_enabled`. Connect Meta in Snag under
 **Integrations → Meta conversions**.
+
+## Consent
+
+For a consent screen, one switch turns analytics and ads data on or off for the user. The choice is remembered
+across launches.
+
+```ts
+// Collect nothing until the user agrees:
+await Snag.configure('pk_live_...', { analyticsEnabled: false });
+Snag.setAnalyticsEnabled(true);   // they agreed
+Snag.setAnalyticsEnabled(false);  // they declined, or changed their mind later
+Snag.isAnalyticsEnabled();
+```
+
+Off stops events (`track`, screens, onboarding, paywalls, levels, `app_opened`), ad revenue, attribution, iOS
+conversion values and the SnagAds ad context, and deletes events still waiting to be sent. Support chat, in-app
+messages, offers, the cancel flow, referrals, feature flags, push and purchase status keep working, so a session
+with the device details is still opened. It doesn't delete what Snag already has: `Snag.deleteUser()` does that.
+Without `analyticsEnabled: false`, data is collected until you call `setAnalyticsEnabled(false)`.
 
 ## Before `configure` finishes
 

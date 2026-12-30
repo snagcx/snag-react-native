@@ -8,6 +8,8 @@ const mockNative = {
   identify: jest.fn(async (id: string) => ({ id: 'eu_1', userId: id })),
   setTraits: jest.fn(async () => ({ id: 'eu_1' })),
   track: jest.fn(),
+  setAnalyticsEnabled: jest.fn(),
+  isAnalyticsEnabled: jest.fn(() => true),
   screen: jest.fn(),
   onboardingStep: jest.fn(),
   onboardingCompleted: jest.fn(),
@@ -97,6 +99,7 @@ describe('configure', () => {
       apnsSandbox: null,
       autoCapture: true,
       conversionValues: true,
+      analyticsEnabled: true,
     });
     expect(mockNative.setHandlers).toHaveBeenCalledWith(false, false, false, false, false);
   });
@@ -104,6 +107,37 @@ describe('configure', () => {
   it('passes autoCapture through', async () => {
     await Snag.configure('pk_test_1', { autoCapture: false });
     expect(mockNative.configure).toHaveBeenCalledWith('pk_test_1', expect.objectContaining({ autoCapture: false }));
+  });
+});
+
+describe('analytics consent', () => {
+  it('passes the starting choice to configure', async () => {
+    await Snag.configure('pk_test_1', { analyticsEnabled: false });
+    expect(mockNative.configure).toHaveBeenCalledWith('pk_test_1', expect.objectContaining({ analyticsEnabled: false }));
+  });
+
+  it('sets and reads the choice', () => {
+    Snag.setAnalyticsEnabled(false);
+    expect(mockNative.setAnalyticsEnabled).toHaveBeenCalledWith(false);
+    mockNative.isAnalyticsEnabled.mockReturnValueOnce(false);
+    expect(Snag.isAnalyticsEnabled()).toBe(false);
+    expect(Snag.isAnalyticsEnabled()).toBe(true);
+  });
+
+  it('holds a choice made before configure finishes, in order with events', async () => {
+    jest.resetModules();
+    const Fresh = require('../index').default as typeof Snag;
+    mockNative.isConfigured.mockReturnValue(false);
+    mockNative.track.mockClear();
+    mockNative.setAnalyticsEnabled.mockClear();
+    Fresh.setAnalyticsEnabled(true);
+    Fresh.track('after_consent');
+    expect(Fresh.isAnalyticsEnabled()).toBe(false);
+    expect(mockNative.setAnalyticsEnabled).not.toHaveBeenCalled();
+    await Fresh.configure('pk_test_1', { analyticsEnabled: false });
+    expect(mockNative.setAnalyticsEnabled).toHaveBeenCalledWith(true);
+    expect(mockNative.setAnalyticsEnabled.mock.invocationCallOrder[0]).toBeLessThan(mockNative.track.mock.invocationCallOrder[0]);
+    mockNative.isConfigured.mockReturnValue(true);
   });
 });
 

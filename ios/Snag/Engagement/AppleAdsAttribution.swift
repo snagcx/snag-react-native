@@ -34,12 +34,16 @@ actor AppleAdsAttribution {
     private let now: @Sendable () -> Date
     /// The SKAN conflict gate (see `mayFetchToken`), checked right before each token fetch.
     private let mayFetch: @Sendable () -> Bool
+    /// False while the user has analytics switched off: the token isn't fetched, and that isn't counted as a try.
+    private let allowed: @Sendable () -> Bool
     private var triedThisLaunch = false
 
     init(api: APIClient, session: SessionManager, storage: SnagStorage, source: AttributionTokenSource,
-         now: @escaping @Sendable () -> Date = { Date() }, mayFetchToken: @escaping @Sendable () -> Bool = { true }) {
+         now: @escaping @Sendable () -> Date = { Date() }, mayFetchToken: @escaping @Sendable () -> Bool = { true },
+         allowed: @escaping @Sendable () -> Bool = { true }) {
         self.api = api; self.session = session; self.storage = storage; self.source = source; self.now = now
         self.mayFetch = mayFetchToken
+        self.allowed = allowed
     }
 
     /// Below iOS 16.6 `AAAttribution.attributionToken()` can reset SKAN conversion values (backend
@@ -53,7 +57,7 @@ actor AppleAdsAttribution {
     private struct Body: Encodable { let token: String }
 
     func reportIfNeeded() async {
-        guard !triedThisLaunch, !storage.appleAdsTokenSent else { return }
+        guard allowed(), !triedThisLaunch, !storage.appleAdsTokenSent else { return }
         triedThisLaunch = true
         let first = storage.appleAdsFirstTry ?? now()
         if storage.appleAdsFirstTry == nil { storage.appleAdsFirstTry = first }

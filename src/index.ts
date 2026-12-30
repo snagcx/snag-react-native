@@ -408,6 +408,7 @@ const Snag = {
       apnsSandbox: options.apnsSandbox ?? null,
       autoCapture: options.autoCapture ?? true,
       conversionValues: options.conversionValues ?? true,
+      analyticsEnabled: options.analyticsEnabled ?? true,
     });
     syncHandlers();
     releaseHeld();
@@ -445,6 +446,27 @@ const Snag = {
    */
   trackingAuthorizationDidChange(): void {
     Native.trackingAuthorizationDidChange();
+  },
+
+  /**
+   * Turns analytics and ads data on or off for this user, for your consent screen. The choice is remembered across
+   * launches (per install; logout doesn't reset it).
+   *
+   * Off stops events (`track`, screens, onboarding, paywalls, levels, `app_opened`), ad revenue, attribution,
+   * iOS conversion values and the SnagAds ad context, and deletes events still waiting to be sent. Support chat,
+   * in-app messages, offers, referrals, feature flags, push and purchase status keep working. It doesn't delete
+   * what Snag already has: use `deleteUser()` for that.
+   *
+   * To collect nothing until the user agrees, configure with `analyticsEnabled: false` and call
+   * `setAnalyticsEnabled(true)` when they do.
+   */
+  setAnalyticsEnabled(enabled: boolean): void {
+    quiet(() => Native.setAnalyticsEnabled(enabled));
+  },
+
+  /** Whether analytics and ads data is being collected. False until `configure` has finished. */
+  isAnalyticsEnabled(): boolean {
+    return isReady() ? Native.isAnalyticsEnabled() : false;
   },
 
   logout(): Promise<void> {

@@ -53,7 +53,8 @@ public final class SnagModule: Module {
                 observePurchases: options.observePurchases,
                 collectAppleAdsAttribution: options.collectAppleAdsAttribution,
                 autoCapture: options.autoCapture,
-                conversionValues: options.conversionValues
+                conversionValues: options.conversionValues,
+                analyticsEnabled: options.analyticsEnabled
             ))
             // These live on the configured instance, so they're set after configure.
             Snag.onUserChange = { [weak self] user in self?.sendEvent("onUserChange", user.js) }
@@ -79,6 +80,8 @@ public final class SnagModule: Module {
 
         // SnagAds (backend docs/AD_ATTRIBUTION.md §9.3): compiled in only with the Expo plugin option `ads: true`.
         Function("trackingAuthorizationDidChange") { Snag.trackingAuthorizationDidChange() }
+        Function("setAnalyticsEnabled") { (enabled: Bool) in Snag.setAnalyticsEnabled(enabled) }
+        Function("isAnalyticsEnabled") { () -> Bool in Snag.isAnalyticsEnabled }
 
         AsyncFunction("adsEnable") { () throws in
             #if SNAG_ADS
@@ -550,6 +553,7 @@ struct OptionsRecord: Record {
     @Field var apnsSandbox: Bool? = nil
     @Field var autoCapture: Bool = true
     @Field var conversionValues: Bool = true
+    @Field var analyticsEnabled: Bool = true
 }
 
 struct TraitsRecord: Record {

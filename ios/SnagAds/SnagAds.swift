@@ -64,7 +64,8 @@ public enum SnagAds {
     public static var isTrackingAllowed: Bool { store.trackingAllowed }
 
     static func report() async {
-        guard let installId = SnagAdsBridge.installId else { return }
+        // Off in Snag.setAnalyticsEnabled: nothing is read or sent.
+        guard SnagAdsBridge.isAnalyticsEnabled, let installId = SnagAdsBridge.installId else { return }
         let inputs = await MainActor.run { collect(installId: installId, trackingAllowed: store.trackingAllowed) }
         await reporter.report(AdContext.make(inputs), deviceId: SnagAdsBridge.deviceId)
     }

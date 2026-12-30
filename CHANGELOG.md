@@ -1,3 +1,12 @@
+## 0.2.11 — 2026-12-30
+
+* New `Snag.setAnalyticsEnabled(enabled)` and `Snag.isAnalyticsEnabled()`: one switch for the user's analytics and
+  ads choice, remembered across launches. Off stops events, ad revenue, attribution, iOS conversion values and the
+  SnagAds ad context, and deletes events still waiting to be sent. Support chat, in-app messages, offers,
+  referrals, feature flags, push and purchase status keep working.
+* New `analyticsEnabled` option for `configure`, default true. Set false to collect nothing until the user agrees.
+* Bundles the native Snag iOS SDK 0.2.9 and Android SDK 0.2.7.
+
 ## 0.2.10 — 2026-12-30
 
 * iOS: fixed banners not responding to taps on iOS 18 and later. No click was recorded, the button's action didn't

@@ -62,8 +62,11 @@ actor AttributionReporter {
     private var sending = false
     private var again = false
 
-    init(api: APIClient, session: SessionManager, storage: SnagStorage) {
-        self.api = api; self.session = session; self.storage = storage
+    /// False while the user has analytics switched off: nothing is stored or sent.
+    private let allowed: @Sendable () -> Bool
+
+    init(api: APIClient, session: SessionManager, storage: SnagStorage, allowed: @escaping @Sendable () -> Bool = { true }) {
+        self.api = api; self.session = session; self.storage = storage; self.allowed = allowed
     }
 
     private struct Body: Encodable { let provider: String; let data: JSONValue }
@@ -82,6 +85,10 @@ actor AttributionReporter {
     }
 
     func submit(provider: String, data: JSONValue) async {
+        guard allowed() else {
+            Log.info("Snag.setAttribution ignored: analytics is switched off (Snag.setAnalyticsEnabled)")
+            return
+        }
         let canonical: Data, body: Data
         do {
             canonical = try Self.canonicalEncoder.encode(data)
@@ -113,6 +120,7 @@ actor AttributionReporter {
 
     /// Sends whatever is pending. Called after each session opens and after each `setAttribution`.
     func sendPending() async {
+        guard allowed() else { return }
         if sending { again = true; return }
         sending = true
         defer { sending = false }
