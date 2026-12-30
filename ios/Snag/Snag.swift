@@ -19,7 +19,7 @@ import UserNotifications
 /// Every method is safe to call from any thread and returns immediately; network work happens in the background.
 /// Methods that report a result take an optional completion, called on the main queue.
 public enum Snag {
-    public static let sdkVersion = "0.2.9"
+    public static let sdkVersion = "0.2.10"
 
     private static let core = Locked<SnagCore?>(nil)
 
@@ -349,14 +349,15 @@ final class SnagCore: @unchecked Sendable {
         session = SessionManager(api: api, storage: storage)
         // Every event needs an owner from the first track() on.
         _ = storage.ensureAnonymousId()
+        let analytics = Locked(storage.analyticsChoice ?? options.analyticsEnabled)
+        analyticsOn = analytics
         queue = EventQueue(api: api, session: session, storage: storage, fileURL: queueFile,
-                           flushAt: max(options.flushAt, 1), maxEvents: max(options.maxQueuedEvents, 1))
+                           flushAt: max(options.flushAt, 1), maxEvents: max(options.maxQueuedEvents, 1),
+                           allowed: { analytics.get() })
         realtime = RealtimeClient(api: api, session: session, bus: bus, urlSession: urlSession)
         chat = ChatAPI(api: api, session: session)
         engagement = EngagementAPI(api: api, session: session)
         let config = remoteConfig
-        let analytics = Locked(storage.analyticsChoice ?? options.analyticsEnabled)
-        analyticsOn = analytics
         let engine = options.conversionValues
             ? ConversionValueEngine(storage: storage, updater: conversionUpdater,
                                     schema: { config.get().skan ?? SkanSchema.bundledDefault },

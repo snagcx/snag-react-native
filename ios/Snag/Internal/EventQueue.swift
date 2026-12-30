@@ -42,6 +42,8 @@ actor EventQueue {
     /// How long a retired identity's token is kept for its unsent events. After that they're dropped.
     static let retiredLimit: TimeInterval = 7 * 24 * 3600
 
+    /// False while the user has analytics switched off (`Snag.setAnalyticsEnabled`).
+    private let allowed: @Sendable () -> Bool
     private let api: APIClient
     private let session: SessionManager
     private let storage: SnagStorage?
@@ -64,8 +66,10 @@ actor EventQueue {
     private let jitter: @Sendable () -> Double
 
     init(api: APIClient, session: SessionManager, storage: SnagStorage? = nil, fileURL: URL?, flushAt: Int, maxEvents: Int,
-         jitter: @escaping @Sendable () -> Double = { Double.random(in: 0.5...1.0) }) {
+         jitter: @escaping @Sendable () -> Double = { Double.random(in: 0.5...1.0) },
+         allowed: @escaping @Sendable () -> Bool = { true }) {
         self.jitter = jitter
+        self.allowed = allowed
         self.api = api
         self.session = session
         self.storage = storage
@@ -167,8 +171,16 @@ actor EventQueue {
     /// backoff and flush floor, but never the server's Retry-After pause or the kill switch. A caller arriving while
     /// a flush runs waits for it and gets its result.
     @discardableResult
+    /// The user switched analytics off: nothing queued may be sent, whoever asks. Returns true if it was off.
+    private func discardIfNotAllowed() -> Bool {
+        guard !allowed() else { return false }
+        if !events.isEmpty { events.removeAll(); persist() }
+        return true
+    }
+
     func flush(force: Bool = false) async -> Bool {
         drainInbox()
+        if discardIfNotAllowed() { return true }
         pruneRetired()
         if flushing {
             return await withCheckedContinuation { waiters.append($0) }
@@ -194,6 +206,8 @@ actor EventQueue {
     private func sendAll() async -> Bool {
         await session.resumePendingIdentify()
         while let first = events.first {
+            // Switched off while this flush was running: stop before the next batch.
+            if discardIfNotAllowed() { return true }
             let owner = first.owner
             let batch = Array(events.prefix { $0.owner == owner }.prefix(100))
             do {

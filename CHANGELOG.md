@@ -1,3 +1,9 @@
+## 0.2.12 — 2026-12-30
+
+* Fixed: an event tracked just before `setAnalyticsEnabled(false)` could still be sent when a flush ran straight
+  after it. Nothing queued is sent once analytics is off.
+* Bundles the native Snag iOS SDK 0.2.10 and Android SDK 0.2.8.
+
 ## 0.2.11 — 2026-12-30
 
 * New `Snag.setAnalyticsEnabled(enabled)` and `Snag.isAnalyticsEnabled()`: one switch for the user's analytics and
