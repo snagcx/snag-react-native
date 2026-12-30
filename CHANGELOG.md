@@ -4,6 +4,12 @@
   after it. Nothing queued is sent once analytics is off.
 * Bundles the native Snag iOS SDK 0.2.10 and Android SDK 0.2.8.
 
+## 0.2.13 — 2026-12-30
+
+* Fixed: switching analytics off and back on in the same session recorded a second `app_opened`. A session now
+  has one.
+* Bundles the native Snag iOS SDK 0.2.11 and Android SDK 0.2.9.
+
 ## 0.2.11 — 2026-12-30
 
 * New `Snag.setAnalyticsEnabled(enabled)` and `Snag.isAnalyticsEnabled()`: one switch for the user's analytics and

@@ -19,7 +19,7 @@ import UserNotifications
 /// Every method is safe to call from any thread and returns immediately; network work happens in the background.
 /// Methods that report a result take an optional completion, called on the main queue.
 public enum Snag {
-    public static let sdkVersion = "0.2.10"
+    public static let sdkVersion = "0.2.11"
 
     private static let core = Locked<SnagCore?>(nil)
 
@@ -327,6 +327,8 @@ final class SnagCore: @unchecked Sendable {
     let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""
     /// When each paywall was last shown, to measure time on it.
     let paywallShownAt = Locked<[String: Date]>([:])
+    /// The current analytics session already has its `app_opened` (so switching analytics off and on adds no second).
+    private let openRecorded = Locked(false)
     /// Kill switch / load-shedding config (backend docs/sdk-resilience.md).
     let remoteConfig: Locked<SDKRemoteConfig>
     private let configFetching = Locked(false)
@@ -606,12 +608,14 @@ final class SnagCore: @unchecked Sendable {
         sessionId.set(UUID().uuidString.lowercased())
         analyticsStartedAt.set(Date())
         paywallShownAt.set([:])
+        openRecorded.set(false)
         recordAppOpened()
     }
 
     /// `app_opened` for the current analytics session, when auto-capture and analytics are on.
     private func recordAppOpened() {
-        guard options.autoCapture, analyticsOn.get() else { return }
+        guard options.autoCapture, analyticsOn.get(), !openRecorded.get() else { return }
+        openRecorded.set(true)
         let first = !storage.appOpenedBefore
         storage.appOpenedBefore = true
         record("app_opened", ["first_open": .bool(first)])
