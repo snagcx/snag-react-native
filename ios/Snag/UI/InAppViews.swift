@@ -53,8 +53,10 @@ final class OverlayInAppPresenter: InAppPresenting {
 
         let settings = core.remoteSettings.get()
         let theme = Snag.theme
+        let w = PassthroughWindow(windowScene: scene)
+        w.passthrough = message.format == .banner
         let host = UIHostingController(rootView:
-            InAppHost(message: message, core: core) { [weak self] outcome in
+            InAppHost(message: message, core: core, onBannerFrame: { [weak w] frame in w?.bannerFrame = frame }) { [weak self] outcome in
                 self?.teardown()
                 finish(outcome)
             }
@@ -63,8 +65,6 @@ final class OverlayInAppPresenter: InAppPresenting {
             .tint(theme.resolvedPrimary(settings))
             .preferredColorScheme(theme.resolvedScheme(settings)))
         host.view.backgroundColor = .clear
-        let w = PassthroughWindow(windowScene: scene)
-        w.passthrough = message.format == .banner
         w.windowLevel = .alert - 1
         w.rootViewController = host
         w.isHidden = false
@@ -80,18 +80,39 @@ final class OverlayInAppPresenter: InAppPresenting {
 }
 
 /// Lets touches outside a banner reach the app underneath.
+///
+/// The banner reports where it is, and only touches inside that rectangle stay in this window. Asking UIKit which
+/// view was hit doesn't work for this: since iOS 18 a touch on SwiftUI content can report the hosting view itself,
+/// the same answer as a touch on empty space, so banner taps were handed to the app and lost.
 final class PassthroughWindow: UIWindow {
     var passthrough = false
+    /// The banner's card, relative to this window's safe area. Null until it has been laid out.
+    var bannerFrame: CGRect = .null
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
-        if passthrough, hit === rootViewController?.view { return nil }
-        return hit
+        guard passthrough else { return hit }
+        let card = bannerFrame.offsetBy(dx: safeAreaInsets.left, dy: safeAreaInsets.top)
+        return card.contains(point) ? hit : nil
+    }
+}
+
+/// The banner card's frame, reported up to the window that hosts it. It is measured inside the banner's own
+/// layout, which fills the window's safe area, and not in window coordinates: those follow the slide-in animation
+/// and report the card where it starts, above the screen.
+struct BannerFrameKey: PreferenceKey {
+    static let space = "cx.snag.banner"
+    static let defaultValue: CGRect = .null
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if !next.isNull { value = next }
     }
 }
 
 struct InAppHost: View {
     let message: SnagInAppMessage
     let core: SnagCore
+    /// Where the banner's card is, for the window's touch handling (banners only).
+    var onBannerFrame: @MainActor (CGRect) -> Void = { _ in }
     let finish: @MainActor (InAppOutcome) -> Void
     @State private var visible = false
 
@@ -106,6 +127,7 @@ struct InAppHost: View {
         }
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: visible)
         .onAppear { visible = true }
+        .onPreferenceChange(BannerFrameKey.self) { frame in Task { @MainActor in onBannerFrame(frame) } }
     }
 
     @ViewBuilder private var content: some View {
@@ -372,6 +394,7 @@ struct InAppBanner: View {
             .padding(14)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .shadow(color: .black.opacity(0.15), radius: 14, y: 4)
+            .background(GeometryReader { g in Color.clear.preference(key: BannerFrameKey.self, value: g.frame(in: .named(BannerFrameKey.space))) })
             .padding(.horizontal, 10)
             .offset(y: min(0, drag))
             .gesture(DragGesture().onChanged { drag = $0.translation.height }.onEnded { v in
@@ -383,6 +406,7 @@ struct InAppBanner: View {
             .accessibilityAction(named: "Dismiss") { close(.dismissed) }
             Spacer()
         }
+        .coordinateSpace(name: BannerFrameKey.space)
         .task {
             // Cancelled when the banner leaves the screen (e.g. after a tap): then it must not report a dismissal.
             do { try await Task.sleep(nanoseconds: 8_000_000_000) } catch { return }
