@@ -414,6 +414,8 @@ class OptionsRecord : Record {
   @Field val observePurchases: Boolean = true
   @Field val apnsSandbox: Boolean? = null
   @Field val autoCapture: Boolean = true
+  /** iOS only (SKAdNetwork); accepted here so both platforms take the same options. */
+  @Field val conversionValues: Boolean = true
 }
 
 class TraitsRecord : Record {

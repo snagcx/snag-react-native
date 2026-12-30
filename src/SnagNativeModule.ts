@@ -27,6 +27,7 @@ export interface NativeOptions {
   collectAppleAdsAttribution: boolean;
   apnsSandbox: boolean | null;
   autoCapture: boolean;
+  conversionValues: boolean;
 }
 
 export interface NativeTraits {

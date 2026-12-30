@@ -8,12 +8,13 @@ flow are the same native screens. It's built with the Expo Modules API, so it wo
   package with native code.
 - **Bare React Native apps** that have Expo modules installed (`npx install-expo-modules@latest`).
 
-iOS 16.4+ (Expo's minimum) · Android 8.0+ (minSdk 26).
+iOS 16.4+ (Expo's minimum) · Android 8.0+ (minSdk 26). Built and tested with Expo SDK 58 and React Native 0.88
+(New Architecture); older Expo SDKs are untested.
 
 ## Install
 
 ```bash
-npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.8/snag-react-native-0.2.8.tgz
+npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.9/snag-react-native-0.2.9.tgz
 ```
 
 **Expo:** add the config plugin, then rebuild (`npx expo prebuild` or your next EAS build). It raises Android's
@@ -294,7 +295,7 @@ With `@react-native-firebase/messaging`, pass `remoteMessage.data` to `Snag.hand
 from `onMessage` to show Snag notifications while the app is open on Android.
 
 On Android, the module also picks up a Snag notification tap from the launch intent, including one that arrives
-before `configure` runs.
+before `configure` runs. Passing the same tap to `handleNotification` as well is fine: it is counted and routed once.
 
 ## Meta conversions (SnagAds, optional)
 
@@ -321,11 +322,27 @@ await SnagAds.setTrackingAllowed(false);
 Without the option, `SnagAds` calls reject with code `ads_not_enabled`. Connect Meta in Snag under
 **Integrations → Meta conversions**.
 
+## Before `configure` finishes
+
+`configure` is asynchronous. Calls that return nothing (`track`, `screen`, `setPushToken`, the level calls and the
+like) made before it finishes are held and run in order once it has, so a screen that mounts first loses nothing.
+Calls that return a promise, such as `identify`, still need `configure` to have finished: `await` it first.
+
+## Conversion values (iOS)
+
+Snag sets SKAdNetwork and AdAttributionKit conversion values from the schema in your dashboard. If another SDK
+already sets them (an attribution provider, or the Meta or TikTok SDK), turn Snag's off so they don't overwrite
+each other:
+
+```ts
+await Snag.configure('pk_live_…', { conversionValues: false });
+```
+
 ## Platform differences
 
 | | iOS | Android |
 |---|---|---|
-| `deleteUser()` | not available yet (rejects with `unsupported`) | ✓ |
+| `conversionValues` option | ✓ (SKAdNetwork and AdAttributionKit) | ignored |
 | `setPushToken` | APNs token as hex | FCM token |
 | `handleRemoteMessage` | reports only; show it via your notification handler | shows the notification |
 | `apnsSandbox` option | ✓ | ignored |

@@ -19,7 +19,7 @@ import UserNotifications
 /// Every method is safe to call from any thread and returns immediately; network work happens in the background.
 /// Methods that report a result take an optional completion, called on the main queue.
 public enum Snag {
-    public static let sdkVersion = "0.2.6"
+    public static let sdkVersion = "0.2.7"
 
     private static let core = Locked<SnagCore?>(nil)
 
@@ -51,7 +51,9 @@ public enum Snag {
                            urlSession: urlSession ?? .shared, queueFile: file,
                            transactions: transactions ?? StoreKitTransactionSource(),
                            attributionTokens: attributionTokens ?? AdServicesTokenSource(),
-                           conversionUpdater: conversionUpdater ?? SystemConversionValueUpdater())
+                           conversionUpdater: conversionUpdater ?? SystemConversionValueUpdater(),
+                           // Tests pass their own storage and must not depend on this machine's files.
+                           appFirstUsedAt: storage == nil ? SnagCore.appFirstUsedAt() : nil)
         let old = core.update { c -> SnagCore? in let o = c; c = new; return o }
         old?.shutdown()
         new.start()
@@ -310,11 +312,12 @@ final class SnagCore: @unchecked Sendable {
 
     init(appKey: String, options: SnagOptions, storage: SnagStorage, urlSession: URLSession, queueFile: URL?,
          transactions: TransactionSource, attributionTokens: AttributionTokenSource,
-         conversionUpdater: ConversionValueUpdater = SystemConversionValueUpdater(), now: Date = Date()) {
+         conversionUpdater: ConversionValueUpdater = SystemConversionValueUpdater(), appFirstUsedAt: Date? = nil,
+         now: Date = Date()) {
         self.options = options
         self.storage = storage
         // Before anything else, so the install time is the first launch the SDK saw.
-        Self.prepareInstall(storage, now: now)
+        Self.prepareInstall(storage, now: now, appFirstUsedAt: appFirstUsedAt)
         api = APIClient(baseURL: options.apiURL, appKey: appKey, session: urlSession)
         // Until this launch's config fetch completes, behave as the last known config says.
         let cached = storage.remoteConfig ?? .default
@@ -385,15 +388,32 @@ final class SnagCore: @unchecked Sendable {
     }
 
     /// First configure on this install: record the install time and id (backend docs/AD_ATTRIBUTION.md §3.2).
-    static func prepareInstall(_ storage: SnagStorage, now: Date) {
+    /// `appFirstUsedAt` is when the app itself was first used on this device, when that can be told (see
+    /// `appFirstUsedAt()`). An app that was already in use before it shipped Snag is an existing install: its first
+    /// `app_opened` is not a `first_open`, and it is not measured as a new install for conversion values.
+    static func prepareInstall(_ storage: SnagStorage, now: Date, appFirstUsedAt: Date? = nil) {
         if storage.installTime == nil {
+            let usedBefore = appFirstUsedAt.map { now.timeIntervalSince($0) > existingInstallAge } ?? false
             // An earlier SDK version already ran here: the real install time is unknown, so don't measure it.
-            if storage.anonymousId != nil || storage.appOpenedBefore { storage.attributionIneligible = true }
-            storage.installTime = now
+            if storage.anonymousId != nil || storage.appOpenedBefore || usedBefore { storage.attributionIneligible = true }
+            if usedBefore { storage.appOpenedBefore = true }
+            storage.installTime = usedBefore ? appFirstUsedAt : now
             storage.installId = UUID().uuidString.lowercased()
         } else if storage.installId == nil {
             storage.installId = UUID().uuidString.lowercased()
         }
+    }
+
+    /// An app first used longer ago than this, on the launch Snag first runs, was installed before it had Snag.
+    static let existingInstallAge: TimeInterval = 3600
+
+    /// When the app first saved a preference on this device: the creation date of its own preferences file, which
+    /// iOS writes on the app's first launches. Nil when there is none (a true first launch, or an app that never
+    /// saved a preference), and then the install counts as new, as before.
+    static func appFirstUsedAt(bundleId: String? = Bundle.main.bundleIdentifier, fileManager: FileManager = .default) -> Date? {
+        guard let bundleId, let library = fileManager.urls(for: .libraryDirectory, in: .userDomainMask).first else { return nil }
+        let file = library.appendingPathComponent("Preferences/\(bundleId).plist")
+        return (try? fileManager.attributesOfItem(atPath: file.path))?[.creationDate] as? Date
     }
 
     /// Below iOS 16.6 `AAAttribution.attributionToken()` can reset conversion values.

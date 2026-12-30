@@ -128,14 +128,39 @@ function log(e: unknown) {
   console.warn('[Snag]', e instanceof Error ? e.message : e);
 }
 
-/** Fire-and-forget: errors are logged, never thrown. */
-function quiet(f: () => Promise<unknown> | unknown) {
+let ready = false;
+/** Fire-and-forget calls made before `configure` has finished, in order. Run once it has. */
+const held: (() => Promise<unknown> | unknown)[] = [];
+const MAX_HELD = 200;
+
+function run(f: () => Promise<unknown> | unknown) {
   try {
     const r = f();
     if (r instanceof Promise) r.catch(log);
   } catch (e) {
     log(e);
   }
+}
+
+function isReady(): boolean {
+  if (!ready) ready = safe(() => Native.isConfigured(), false);
+  return ready;
+}
+
+/**
+ * Fire-and-forget: errors are logged, never thrown. `configure` is asynchronous, and the native SDK drops what
+ * arrives before it finishes, so calls made earlier (a screen or event from a component that mounts first) wait
+ * here and run, in order, as soon as it has.
+ */
+function quiet(f: () => Promise<unknown> | unknown) {
+  if (isReady()) return run(f);
+  if (held.length < MAX_HELD) held.push(f);
+  else log('More than 200 calls are waiting for Snag.configure, so this one was dropped. Call configure at startup.');
+}
+
+function releaseHeld() {
+  ready = true;
+  for (const f of held.splice(0)) run(f);
 }
 
 function nativeTraits(t: SnagTraits): NativeTraits {
@@ -382,8 +407,10 @@ const Snag = {
       collectAppleAdsAttribution: options.collectAppleAdsAttribution ?? true,
       apnsSandbox: options.apnsSandbox ?? null,
       autoCapture: options.autoCapture ?? true,
+      conversionValues: options.conversionValues ?? true,
     });
     syncHandlers();
+    releaseHeld();
   },
 
   isConfigured(): boolean {

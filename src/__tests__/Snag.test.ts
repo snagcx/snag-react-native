@@ -96,6 +96,7 @@ describe('configure', () => {
       collectAppleAdsAttribution: true,
       apnsSandbox: null,
       autoCapture: true,
+      conversionValues: true,
     });
     expect(mockNative.setHandlers).toHaveBeenCalledWith(false, false, false, false, false);
   });
@@ -103,6 +104,31 @@ describe('configure', () => {
   it('passes autoCapture through', async () => {
     await Snag.configure('pk_test_1', { autoCapture: false });
     expect(mockNative.configure).toHaveBeenCalledWith('pk_test_1', expect.objectContaining({ autoCapture: false }));
+  });
+});
+
+describe('calls made before configure finishes', () => {
+  it('wait, then run in order once configure has finished', async () => {
+    jest.resetModules();
+    const Fresh = require('../index').default as typeof Snag;
+    mockNative.isConfigured.mockReturnValue(false);
+    Fresh.screen('Home');
+    Fresh.track('early', { n: 1 });
+    Fresh.setPushToken('tok');
+    expect(mockNative.screen).not.toHaveBeenCalled();
+    expect(mockNative.track).not.toHaveBeenCalled();
+    const configuring = Fresh.configure('pk_test_1', { conversionValues: false });
+    expect(mockNative.track).not.toHaveBeenCalled();
+    await configuring;
+    expect(mockNative.configure).toHaveBeenCalledWith('pk_test_1', expect.objectContaining({ conversionValues: false }));
+    expect(mockNative.screen).toHaveBeenCalledWith('Home', {});
+    expect(mockNative.track).toHaveBeenCalledWith('early', { n: 1 });
+    expect(mockNative.setPushToken).toHaveBeenCalledWith('tok');
+    expect(mockNative.screen.mock.invocationCallOrder[0]).toBeLessThan(mockNative.track.mock.invocationCallOrder[0]);
+    // Afterwards calls go straight through.
+    Fresh.track('later');
+    expect(mockNative.track).toHaveBeenCalledTimes(2);
+    mockNative.isConfigured.mockReturnValue(true);
   });
 });
 

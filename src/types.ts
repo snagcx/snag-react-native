@@ -33,6 +33,12 @@ export interface SnagOptions {
    * Default true.
    */
   autoCapture?: boolean;
+  /**
+   * iOS only: let Snag set SKAdNetwork and AdAttributionKit conversion values from the schema in your dashboard.
+   * Turn it off when another SDK (an attribution provider, or the Meta or TikTok SDK) already sets them: only one
+   * should, or they overwrite each other. Default true.
+   */
+  conversionValues?: boolean;
 }
 
 /**

@@ -52,7 +52,8 @@ public final class SnagModule: Module {
                 logLevel: SnagLogLevel.named(options.logLevel),
                 observePurchases: options.observePurchases,
                 collectAppleAdsAttribution: options.collectAppleAdsAttribution,
-                autoCapture: options.autoCapture
+                autoCapture: options.autoCapture,
+                conversionValues: options.conversionValues
             ))
             // These live on the configured instance, so they're set after configure.
             Snag.onUserChange = { [weak self] user in self?.sendEvent("onUserChange", user.js) }
@@ -548,6 +549,7 @@ struct OptionsRecord: Record {
     @Field var collectAppleAdsAttribution: Bool = true
     @Field var apnsSandbox: Bool? = nil
     @Field var autoCapture: Bool = true
+    @Field var conversionValues: Bool = true
 }
 
 struct TraitsRecord: Record {
