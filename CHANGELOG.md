@@ -1,3 +1,15 @@
+## 0.2.18 — 2026-12-31
+
+* Android: one messenger at a time. Opening the messenger while it is already open (a reply notification tapped, a
+  second tap on your help button) goes to the conversation inside it instead of stacking another screen.
+* Android: an in-app message that arrives while no screen is showing is kept and shown on the next screen.
+* Android: notifications show the push's picture (https only), and a reply to the conversation already on screen
+  no longer also shows as a notification.
+* Android: an offer purchase that Google Play completes later (a pending payment, or a failed acknowledgement) is
+  reported and acknowledged in a later session.
+* iOS: when the server asks for uploads to be spaced out (off by default), a backlog is sent one batch per interval.
+* Bundles Snag iOS 0.2.15 and Snag Android 0.2.13.
+
 ## 0.2.17 — 2026-12-31
 
 * Fixed a crash on iOS when the server answered `503 sdk_disabled` with a very large or malformed `Retry-After`,

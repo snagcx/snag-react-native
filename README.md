@@ -14,7 +14,7 @@ iOS 16.4+ (Expo's minimum) · Android 8.0+ (minSdk 26). Built and tested with Ex
 ## Install
 
 ```bash
-npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.17/snag-react-native-0.2.17.tgz
+npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.18/snag-react-native-0.2.18.tgz
 ```
 
 **Expo:** add the config plugin, then rebuild (`npx expo prebuild` or your next EAS build). It raises Android's

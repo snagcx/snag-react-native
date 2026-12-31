@@ -202,7 +202,7 @@ actor EventQueue {
             if let last = lastUpload, minFlushInterval > 0, now.timeIntervalSince(last) < minFlushInterval { return false }
         }
         flushing = true
-        let ok = await sendAll()
+        let ok = await sendAll(force: force)
         flushing = false
         pruneRetired()
         let w = waiters
@@ -211,11 +211,15 @@ actor EventQueue {
         return ok
     }
 
-    private func sendAll() async -> Bool {
+    private func sendAll(force: Bool) async -> Bool {
         await session.resumePendingIdentify()
         while let first = events.first {
             // Switched off while this flush was running: stop before the next batch.
             if discardIfNotAllowed() { return true }
+            // The server asked for uploads to be spaced out: one batch per interval, the rest on a later flush.
+            // An explicit `Snag.flush()` sends everything, as it ignores the client's own backoff.
+            if !force, minFlushInterval > 0, let last = lastUpload,
+               api.gate.now().timeIntervalSince(last) < minFlushInterval { return false }
             let owner = first.owner
             let batch = Array(events.prefix { $0.owner == owner }.prefix(100))
             do {
