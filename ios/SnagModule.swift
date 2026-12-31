@@ -295,6 +295,10 @@ public final class SnagModule: Module {
             MainActor.assumeIsolated { Snag.presentArticle(id: id) }
         }.runOnQueue(.main)
 
+        AsyncFunction("presentFeedback") {
+            MainActor.assumeIsolated { Snag.presentFeedback() }
+        }.runOnQueue(.main)
+
         AsyncFunction("presentCancelFlow") { () async -> String in
             let result: SnagCancelFlowResult = await withCheckedContinuation { cont in
                 Task { @MainActor in Snag.presentCancelFlow { cont.resume(returning: $0) } }

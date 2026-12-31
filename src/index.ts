@@ -804,6 +804,14 @@ const Snag = {
     quiet(() => Native.presentArticle(id));
   },
 
+  /**
+   * The native Feedback screen: "Suggest a feature" and "Report a problem", the ideas users vote on and the known
+   * issues. Switch feedback on for the app in the dashboard (Feedback); while it is off this only logs.
+   */
+  presentFeedback(): void {
+    quiet(() => Native.presentFeedback());
+  },
+
   // --- in-app messages ----------------------------------------------------------------------------------------
 
   /** Hold in-app messages (e.g. during onboarding or checkout). Waiting messages show once you resume. */

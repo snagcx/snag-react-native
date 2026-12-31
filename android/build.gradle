@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'cx.snag.reactnative'
-version = '0.2.18'
+version = '0.2.19'
 
 // The native SDK (cx.snag:snag-android) ships inside this package until it's on Maven Central. The app resolves
 // this module's dependencies, so the repository is added to every project. Refresh it from ../../android-sdk with
@@ -29,7 +29,7 @@ android {
   defaultConfig {
     minSdkVersion 26 // the native Snag SDK's minimum
     versionCode 1
-    versionName '0.2.18'
+    versionName '0.2.19'
   }
   sourceSets {
     main.java.srcDirs += (snagAds ? 'src/ads/java' : 'src/noads/java')
@@ -40,8 +40,8 @@ android {
 }
 
 dependencies {
-  implementation 'cx.snag:snag-android:0.2.13'
+  implementation 'cx.snag:snag-android:0.2.14'
   if (snagAds) {
-    implementation 'cx.snag:snag-ads:0.2.13'
+    implementation 'cx.snag:snag-ads:0.2.14'
   }
 }

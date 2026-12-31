@@ -1,3 +1,10 @@
+## 0.2.19 — 2026-12-31
+
+* Feedback: `Snag.presentFeedback()` opens the native Feedback screen, where users suggest features and vote on
+  them, see known issues and report a problem (replies arrive in the messenger). The messenger home gets a
+  "Feedback" row. Both appear only when feedback is switched on for the app in the dashboard; while it is off the
+  call only logs.
+
 ## 0.2.18 — 2026-12-31
 
 * Android: one messenger at a time. Opening the messenger while it is already open (a reply notification tapped, a

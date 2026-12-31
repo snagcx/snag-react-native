@@ -19,7 +19,7 @@ import UserNotifications
 /// Every method is safe to call from any thread and returns immediately; network work happens in the background.
 /// Methods that report a result take an optional completion, called on the main queue.
 public enum Snag {
-    public static let sdkVersion = "0.2.15"
+    public static let sdkVersion = "0.2.16"
 
     private static let core = Locked<SnagCore?>(nil)
 
@@ -325,6 +325,8 @@ final class SnagCore: @unchecked Sendable {
     let cachedUser = Locked<SnagUser?>(nil)
     let remoteSettings = Locked(SnagRemoteSettings(raw: [:]))
     let lastCancelConversation = Locked<String?>(nil)
+    /// Whether in-app feedback is on for this app, once a board was fetched (nil until then). Never fetched at start.
+    let feedbackEnabled = Locked<Bool?>(nil)
     let unread = Locked(0)
     let onUserChange = Locked<(@MainActor @Sendable (SnagUser) -> Void)?>(nil)
     let onUnreadChange = Locked<(@MainActor @Sendable (Int) -> Void)?>(nil)

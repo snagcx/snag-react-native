@@ -137,6 +137,7 @@ export declare class SnagNativeModule extends NativeModule<NativeEvents> {
   presentMessenger(conversationId: string | null, startNewConversation: boolean): Promise<void>;
   presentHelpCenter(): Promise<void>;
   presentArticle(id: string): Promise<void>;
+  presentFeedback(): Promise<void>;
   presentCancelFlow(): Promise<SnagCancelFlowResult>;
 
   setInAppMessagesPaused(paused: boolean): Promise<void>;

@@ -14,7 +14,7 @@ iOS 16.4+ (Expo's minimum) · Android 8.0+ (minSdk 26). Built and tested with Ex
 ## Install
 
 ```bash
-npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.18/snag-react-native-0.2.18.tgz
+npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.19/snag-react-native-0.2.19.tgz
 ```
 
 **Expo:** add the config plugin, then rebuild (`npx expo prebuild` or your next EAS build). It raises Android's
@@ -72,6 +72,18 @@ Snag.setTheme({ primary: '#4F46E5' });
 
 `useSnagUser()` gives the current Snag user the same way. Outside components, use `Snag.addUnreadCountListener` and
 `Snag.addUserChangeListener`, which return a subscription with `remove()`.
+
+### Feedback
+
+One screen where users suggest features and vote on them, see known issues and report a problem (with an optional
+screenshot). Switch it on in the dashboard (Feedback); while it is off the call does nothing but log.
+
+```ts
+Snag.presentFeedback();
+```
+
+The messenger home shows a "Feedback" row too. Problem reports become conversations, so replies arrive in the
+messenger.
 
 ### In-app messages, offers and cancel flow
 

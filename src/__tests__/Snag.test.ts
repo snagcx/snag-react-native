@@ -31,6 +31,7 @@ const mockNative = {
   handleRemoteMessage: jest.fn(async () => true),
   setTheme: jest.fn(),
   presentMessenger: jest.fn(async () => {}),
+  presentFeedback: jest.fn(async () => {}),
   setHandlers: jest.fn(),
   resolvePurchase: jest.fn(),
   referralInfo: jest.fn(async () => ({ rewards: [] as unknown[] })),
@@ -362,6 +363,20 @@ describe('fire-and-forget calls', () => {
     Snag.presentMessenger({ conversationId: 'cv_1' });
     await flushPromises();
     expect(mockNative.presentMessenger).toHaveBeenCalledWith('cv_1', false);
+    expect(warn).toHaveBeenCalledWith('[Snag]', 'boom');
+    warn.mockRestore();
+  });
+
+  it('presentFeedback calls native and swallows rejections', async () => {
+    expect(Snag.presentFeedback()).toBeUndefined();
+    await flushPromises();
+    expect(mockNative.presentFeedback).toHaveBeenCalledTimes(1);
+    expect(mockNative.presentFeedback).toHaveBeenCalledWith();
+
+    mockNative.presentFeedback.mockRejectedValueOnce(new Error('boom'));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => Snag.presentFeedback()).not.toThrow();
+    await flushPromises();
     expect(warn).toHaveBeenCalledWith('[Snag]', 'boom');
     warn.mockRestore();
   });

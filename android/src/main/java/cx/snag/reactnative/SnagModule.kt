@@ -288,6 +288,10 @@ class SnagModule : Module() {
       Snag.presentArticle(id, appContext.currentActivity)
     }.runOnQueue(Queues.MAIN)
 
+    AsyncFunction("presentFeedback") { ->
+      Snag.presentFeedback(appContext.currentActivity)
+    }.runOnQueue(Queues.MAIN)
+
     AsyncFunction("presentCancelFlow") Coroutine { ->
       withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { cont ->

@@ -56,6 +56,7 @@ export default function App() {
         <Button title="Open messenger" onPress={() => Snag.presentMessenger()} />
         <Button title="New conversation" onPress={() => Snag.presentMessenger({ startNewConversation: true })} />
         <Button title="Help center" onPress={() => Snag.presentHelpCenter()} />
+        <Button title="Feedback" onPress={() => Snag.presentFeedback()} />
         <Button title="Cancel flow" onPress={run('cancel flow', (): Promise<SnagCancelFlowResult> => Snag.presentCancelFlow())} />
         <Button title="Check in-app messages" onPress={() => Snag.checkForInAppMessages()} />
         <Button title="Brand theme" onPress={() => { Snag.setTheme({ primary: '#4F46E5' }); setStatus('Theme set'); }} />

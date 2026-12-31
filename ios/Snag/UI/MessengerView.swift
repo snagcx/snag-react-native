@@ -88,6 +88,7 @@ struct HomeView: View {
     @ObservedObject var store: MessengerStore
     @Binding var route: MessengerRoot.Route?
     let close: () -> Void
+    @State private var feedbackOn = Snag.current?.feedbackEnabled.get() ?? false
     @Environment(\.snagPrimary) private var primary
     @Environment(\.snagTheme) private var theme
 
@@ -114,6 +115,8 @@ struct HomeView: View {
 
                 HelpPreview()
 
+                if feedbackOn, let core = Snag.current { FeedbackEntry(core: core) }
+
                 if !store.conversations.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Your conversations").font(.subheadline.weight(.semibold)).foregroundColor(.secondary)
@@ -134,6 +137,8 @@ struct HomeView: View {
             .padding(20)
         }
         .refreshable { await store.refresh() }
+        // Asked the first time the messenger opens, then remembered: no extra call at SDK start.
+        .task { if !feedbackOn, let core = Snag.current { feedbackOn = await FeedbackEntry.isOn(core) } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { Text(store.settings.teamName.flatMap { $0.isEmpty ? nil : $0 } ?? "Support").font(.headline) }
