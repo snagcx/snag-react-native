@@ -53,9 +53,15 @@ final class APIClient: @unchecked Sendable {
         }
     }
     /// Logout or a user switch: a new generation with no token. Returns the new generation.
+    /// `swap` replaces the stored identity (the anonymous id) and runs under the same lock as the bump, so nobody
+    /// can read the new generation and still find the previous user's anonymous id, or the other way round.
     @discardableResult
-    func newIdentity() -> Int {
-        identity.update { s -> Int in s.generation += 1; s.token = nil; return s.generation }
+    func newIdentity(_ swap: () -> Void = {}) -> Int {
+        identity.update { s -> Int in swap(); s.generation += 1; s.token = nil; return s.generation }
+    }
+    /// Takes back a token installed by `setUserToken`, if it is still the one in place for `generation`.
+    func dropUserToken(_ t: String, generation g: Int) {
+        identity.update { s in if s.generation == g, s.token == t { s.token = nil } }
     }
 
     func send<T: Decodable>(_ method: String, _ path: String, body: (any Encodable)? = nil,

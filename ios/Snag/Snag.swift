@@ -19,7 +19,7 @@ import UserNotifications
 /// Every method is safe to call from any thread and returns immediately; network work happens in the background.
 /// Methods that report a result take an optional completion, called on the main queue.
 public enum Snag {
-    public static let sdkVersion = "0.2.11"
+    public static let sdkVersion = "0.2.12"
 
     private static let core = Locked<SnagCore?>(nil)
 
@@ -133,8 +133,13 @@ public enum Snag {
     /// nothing locally, if Snag can't be reached; call it again.
     public static func deleteUser(completion: (@MainActor @Sendable (Result<Void, Error>) -> Void)? = nil) {
         guard let c = requireCore() else { run(completion) { _ in throw SnagError.notConfigured }; return }
+        // The user to erase is the one who is current now, as identify and setTraits capture theirs: a logout or
+        // identify() that follows before this runs must not turn it into erasing the next user.
+        let g = c.api.generation
+        let anon = c.storage.anonymousId
+        let saved = anon.flatMap { c.storage.userToken(for: $0) } ?? c.api.userToken
         c.serially(completion) { core in
-            try await core.deleteUser()
+            try await core.deleteUser(generation: g, anonymousId: anon, token: saved)
         }
     }
 
@@ -682,16 +687,31 @@ final class SnagCore: @unchecked Sendable {
     }
 
     /// Erase on the server first; only then forget the user here, so a failed call leaves everything as it was.
-    func deleteUser() async throws {
-        _ = try await session.ready()
-        try await api.sendVoid("DELETE", "sdk/user/delete")
-        let erased = storage.anonymousId
+    /// The DELETE goes out with the token of the identity that called `deleteUser()` (`generation`, `calledAs`,
+    /// `saved`), never with whoever is current when this runs.
+    func deleteUser(generation g: Int, anonymousId calledAs: String?, token saved: String?) async throws {
+        var erased = calledAs
+        var token = saved
+        if api.generation == g {
+            // Still the current user: use (or open) their session, and keep it only if it's still theirs.
+            let t = try await session.ready()
+            if api.generation == g { token = t; erased = erased ?? storage.anonymousId }
+        }
+        guard let asUser = token else { throw IdentityChanged() }
+        do { let _: Empty = try await api.send("DELETE", "sdk/user/delete", token: asUser) } catch SnagError.api(401, _, _) {
+            // An expired token is renewed for this same identity only; reauthenticate() refuses a newer one.
+            let renewed = try await session.reauthenticate(generation: g, rejected: asUser)
+            let _: Empty = try await api.send("DELETE", "sdk/user/delete", token: renewed)
+        }
         await queue.clear(owner: erased)
-        retireIdentity()
+        // Signed out or switched since the call: that identity change stands, only the erased user is cleaned up.
+        let stillCurrent = api.generation == g
+        if stillCurrent { retireIdentity() }
         if let erased { // erased, not just signed out: nothing is left to send with the old token
             storage.retiredIdentities.removeAll { $0.anonymousId == erased }
             storage.setUserToken(nil, for: erased)
         }
+        guard stillCurrent else { return }
         defer {
             flags.endUserChange()
             Task { _ = try? await flags.refresh() }
@@ -715,8 +735,7 @@ final class SnagCore: @unchecked Sendable {
     func retireIdentity() -> String? {
         let old = storage.anonymousId.flatMap { storage.userToken(for: $0) } ?? api.userToken
         flags.beginUserChange()
-        api.newIdentity()
-        storage.retireIdentity()
+        api.newIdentity { storage.retireIdentity() }
         levels.reset()
         cachedUser.set(nil)
         setUnread(0)

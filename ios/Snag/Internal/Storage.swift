@@ -284,7 +284,9 @@ final class MemoryStorage: SnagStorage, @unchecked Sendable {
     var conversionState: ConversionState?
     var levelState: LevelState?
     var flags: FlagsSnapshot?
-    var retiredIdentities: [RetiredIdentity] = []
+    /// Runs once, in the middle of `retireIdentity()`: after the old identity is recorded, before the anonymous id changes.
+    var onRetire: (() -> Void)?
+    var retiredIdentities: [RetiredIdentity] = [] { didSet { let f = onRetire; onRetire = nil; f?() } }
     var pendingIdentify: PendingIdentify?
     var tokens: [String: String] = [:]
     func userToken(for a: String) -> String? { tokens[a] }

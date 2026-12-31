@@ -60,7 +60,15 @@ actor SessionManager {
             let g = api.generation
             if let t = api.userToken { return t }
             // A token saved by a previous launch lets queued calls go out while the launch session is refreshing.
-            if let saved = storage.userToken(for: anonymousId), api.setUserToken(saved, generation: g) { return saved }
+            // The saved token belongs to one anonymous id: use it only if that id is still the current one once
+            // it's installed, so a logout or user switch in between can't hand the previous user's token to the
+            // next identity.
+            let anon = anonymousId
+            if let saved = storage.userToken(for: anon), api.setUserToken(saved, generation: g) {
+                if storage.anonymousId == anon, api.generation == g { return saved }
+                api.dropUserToken(saved, generation: g)
+                continue
+            }
             do { return try await open(traits: nil).token } catch is IdentityChanged { continue }
         }
         throw IdentityChanged()
