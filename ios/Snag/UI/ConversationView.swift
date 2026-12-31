@@ -238,7 +238,7 @@ struct MessageBubble: View {
                 }
                 ForEach(message.attachments) { a in AttachmentView(attachment: a) }
                 if !message.body.isEmpty {
-                    Text(.init(message.body)) // markdown links render as links
+                    Text(WebLink.markdown(message.body)) // markdown links render as links (web addresses only)
                         .font(.body)
                         .foregroundColor(mine ? theme.onPrimary : .primary)
                         .tint(mine ? theme.onPrimary : primary)

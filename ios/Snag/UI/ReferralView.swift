@@ -270,7 +270,7 @@ struct ReferralScreen: View {
             info = try await core.engagement.referralInfo()
             loadFailed = false
         } catch {
-            Log.warning("Couldn't load referrals: \(error.localizedDescription)")
+            Log.warning("Couldn't load referrals:", error: error)
             if info == nil { loadFailed = true }
         }
     }
@@ -308,7 +308,7 @@ struct ReferralScreen: View {
                 }
             } catch {
                 claimError = "That didn’t work. Try again."
-                Log.warning("Couldn't claim invite code: \(error.localizedDescription)")
+                Log.warning("Couldn't claim invite code:", error: error)
             }
         }
     }

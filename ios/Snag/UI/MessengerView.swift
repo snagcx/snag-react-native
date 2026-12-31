@@ -255,7 +255,7 @@ struct Avatar: View {
             } else {
                 Text(initials).font(.system(size: size * 0.38, weight: .semibold)).foregroundColor(primary)
             }
-            if let url, let u = URL(string: url) {
+            if let u = WebLink.url(url) {
                 AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
                     .clipShape(Circle())
             }

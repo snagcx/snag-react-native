@@ -48,12 +48,15 @@ extension Snag {
     /// e.g. "iPhone15,2".
     public static var hardwareModel: String { DeviceInfo.hardwareModel() }
 
-    /// `POST /v1/sdk/ad-context` as the current user. Throws when not configured or the request fails.
+    /// `POST /v1/sdk/ad-context` as the current user. Throws when not configured, when analytics and ads data is
+    /// switched off (nothing is sent, and the caller must not record the body as accepted) or the request fails.
     /// `tracking`: the body carries device identifiers, so it goes to the tracking host (ads.snag.cx), which iOS
     /// blocks until the user allows tracking. A status-only body goes to the regular API host.
     public static func sendAdContext<Body: Encodable & Sendable>(_ body: Body, tracking: Bool = false) async throws {
         guard let c = Snag.current else { throw SnagError.notConfigured }
-        guard c.analyticsOn.get() else { return }
+        guard c.analyticsOn.get() else {
+            throw SnagError.api(status: 0, code: "analytics_off", message: "Analytics and ads data is switched off")
+        }
         try await c.session.ready()
         try await c.api.sendVoid("POST", "sdk/ad-context", body: body, tracking: tracking)
     }

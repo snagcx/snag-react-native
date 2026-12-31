@@ -178,9 +178,17 @@ actor EventQueue {
         return true
     }
 
+    /// Analytics was switched off: drop what is queued and the signed-out users' saved tokens. Sends nothing, and
+    /// does nothing if analytics is back on by the time it runs.
+    func discardWhileOff() {
+        drainInbox()
+        if discardIfNotAllowed() { pruneRetired() }
+    }
+
     func flush(force: Bool = false) async -> Bool {
         drainInbox()
-        if discardIfNotAllowed() { return true }
+        // Analytics off: nothing is left to send for anyone, so signed-out users' saved tokens go too.
+        if discardIfNotAllowed() { pruneRetired(); return true }
         pruneRetired()
         if flushing {
             return await withCheckedContinuation { waiters.append($0) }
@@ -218,7 +226,7 @@ actor EventQueue {
                     // The identity changed while the session opened: these events now belong to a retired owner.
                     guard api.generation == g, storage?.anonymousId == current else { continue }
                     var budget = Self.splitBudget
-                    try await deliver(batch, token: nil, budget: &budget)
+                    try await deliver(batch, token: nil, generation: g, budget: &budget)
                 } else if let owner, let token = storage?.userToken(for: owner) {
                     do {
                         var budget = Self.splitBudget
@@ -268,7 +276,9 @@ actor EventQueue {
 
     /// Send a batch; on a 400/413/422, split it until the bad event is alone and drop only that one. Events that
     /// can't be encoded are dropped before sending. Network, 5xx, 408 and 429 errors are thrown for backoff.
-    private func deliver(_ batch: [QueuedEvent], token: String?, budget: inout Int) async throws {
+    /// `generation` is the identity the batch was checked against (the current user's events): every request for it,
+    /// the re-sent halves included, is refused once that identity is gone, and the events wait for their owner's turn.
+    private func deliver(_ batch: [QueuedEvent], token: String?, generation: Int? = nil, budget: inout Int) async throws {
         let encodable = batch.filter { (try? APIClient.encoder.encode(WireEvent($0))) != nil }
         if encodable.count < batch.count {
             Log.error("Dropping \(batch.count - encodable.count) event(s) that can't be encoded as JSON")
@@ -280,7 +290,7 @@ actor EventQueue {
             if let token {
                 let _: Empty = try await api.send("POST", "sdk/events", body: EventBatch(encodable), token: token)
             } else {
-                let _: Empty = try await api.send("POST", "sdk/events", body: EventBatch(encodable))
+                let _: Empty = try await api.send("POST", "sdk/events", body: EventBatch(encodable), generation: generation)
             }
             remove(encodable)
         } catch SnagError.api(let status, let code, let message) where Self.isSplittable(status) {
@@ -291,8 +301,8 @@ actor EventQueue {
             }
             budget -= 2
             let mid = encodable.count / 2
-            try await deliver(Array(encodable[..<mid]), token: token, budget: &budget)
-            try await deliver(Array(encodable[mid...]), token: token, budget: &budget)
+            try await deliver(Array(encodable[..<mid]), token: token, generation: generation, budget: &budget)
+            try await deliver(Array(encodable[mid...]), token: token, generation: generation, budget: &budget)
         }
     }
 

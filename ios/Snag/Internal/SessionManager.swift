@@ -151,7 +151,7 @@ actor SessionManager {
         do {
             r = try await api.send("POST", "sdk/identify",
                                    body: IdentifyRequest(userId: userId, userHash: userHash, traits: traits?.isEmpty == false ? traits : nil),
-                                   as: SessionResponse.self)
+                                   generation: g, as: SessionResponse.self)
         } catch let SnagError.api(status, _, _) where (400..<500).contains(status) && ![401, 408, 429].contains(status) {
             if api.generation == g, storage.userId == userId { storage.userId = nil; storage.userHash = nil; storage.pendingIdentify = nil }
             throw SnagError.api(status: status, code: "identify_rejected", message: "Snag rejected identify(userId:)")
@@ -176,7 +176,7 @@ actor SessionManager {
         let g = generation ?? api.generation
         guard api.generation == g else { throw IdentityChanged() }
         try await ready()
-        let u: SnagUser = try await api.send("PATCH", "sdk/user", body: traits)
+        let u: SnagUser = try await api.send("PATCH", "sdk/user", body: traits, generation: g)
         guard api.generation == g else { throw IdentityChanged() }
         user = u
         return u

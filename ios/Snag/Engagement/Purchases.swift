@@ -37,11 +37,19 @@ struct StoreKitTransactionSource: TransactionSource {
         }
     }
 
-    /// The server verifies the JWS, so unverified results are reported too. Never `finish()`ed here: the app (or its
-    /// purchases SDK) owns that. The one exception is `redeemOffer` without a `purchaseHandler` (Offers.swift).
+    /// The server verifies the JWS, so unverified results are reported too. Their details stay nil: nothing checks
+    /// them on the device, so a transaction StoreKit couldn't verify never moves the conversion value. Never
+    /// `finish()`ed here: the app (or its purchases SDK) owns that. The one exception is `redeemOffer` without a
+    /// `purchaseHandler` (Offers.swift).
     static func map(_ r: VerificationResult<Transaction>) -> StoreTransaction {
         let t = r.unsafePayloadValue
-        return StoreTransaction(transactionId: String(t.id), jws: r.jwsRepresentation, details: details(t))
+        return StoreTransaction(transactionId: String(t.id), jws: r.jwsRepresentation, details: verified(r).map(details))
+    }
+
+    /// The payload, only when StoreKit verified its signature.
+    static func verified<T>(_ r: VerificationResult<T>) -> T? {
+        if case .verified(let payload) = r { return payload }
+        return nil
     }
 
     static func details(_ t: Transaction) -> TransactionDetails {

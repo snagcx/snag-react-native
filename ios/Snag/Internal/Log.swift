@@ -25,6 +25,16 @@ enum Log {
     static func warning(_ m: @autoclosure () -> String, serverMessage: String) {
         if level.get() <= .warning { let s = m(); logger.warning("\(s, privacy: .public) \(serverMessage, privacy: .private)") }
     }
+    /// A failed call: an API error's status and code are public, its message (server text) is private.
+    static func warning(_ m: @autoclosure () -> String, error: Error) {
+        let (shown, hidden) = describe(error)
+        if let hidden { warning("\(m()) \(shown)", serverMessage: hidden) } else { warning("\(m()) \(shown)") }
+    }
+    /// What may be logged publicly about an error, and the part that may not.
+    static func describe(_ error: Error) -> (shown: String, hidden: String?) {
+        if case let SnagError.api(status, code, message) = error { return ("Snag API \(status) \(code)", message) }
+        return (error.localizedDescription, nil)
+    }
     static func error(_ m: @autoclosure () -> String, serverMessage: String) {
         if level.get() <= .error { let s = m(); logger.error("\(s, privacy: .public) \(serverMessage, privacy: .private)") }
     }

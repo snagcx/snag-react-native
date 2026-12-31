@@ -45,7 +45,7 @@ public final class MessengerStore: ObservableObject {
     init(core: SnagCore) {
         self.core = core
         user = core.cachedUser.get()
-        sub = core.bus.subscribe { [weak self] e in Task { @MainActor in self?.apply(e) } }
+        sub = core.bus.subscribe(identified: { [weak self] e, g in Task { @MainActor in self?.apply(e, generation: g) } })
         // Logout or a user switch: the previous user's conversations go at once, before any network call.
         NotificationCenter.default.publisher(for: SnagCore.identityRetired, object: core)
             .receive(on: DispatchQueue.main)
@@ -92,7 +92,10 @@ public final class MessengerStore: ObservableObject {
 
     public func conversationStore(for id: String?) -> ConversationStore { ConversationStore(core: core, conversationId: id) }
 
-    private func apply(_ e: SnagRealtimeEvent) {
+    /// `g` is the identity whose connection delivered the event: one that arrives here after a logout or user
+    /// switch belongs to the previous user and is dropped.
+    private func apply(_ e: SnagRealtimeEvent, generation g: Int? = nil) {
+        if let g, g != core.api.generation { return }
         switch e {
         case .connected:
             isConnected = true
@@ -139,7 +142,7 @@ public final class ConversationStore: ObservableObject {
         self.core = core
         self.conversationId = conversationId
         generation = core.api.generation
-        sub = core.bus.subscribe { [weak self] e in Task { @MainActor in self?.apply(e) } }
+        sub = core.bus.subscribe(identified: { [weak self] e, g in Task { @MainActor in self?.apply(e, generation: g) } })
         NotificationCenter.default.publisher(for: SnagCore.identityRetired, object: core)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.clearForNewUser() }
@@ -243,8 +246,12 @@ public final class ConversationStore: ObservableObject {
     private func deliver(_ p: PendingMessage) async {
         do {
             var attachmentIds: [String] = []
+            // Every request carries this thread's identity: after a logout or user switch none of them is sent.
+            let g = generation
+            guard isCurrent else { return }
             if let a = drafts[p.id] {
-                attachmentIds = [try await core.chat.upload(data: a.data, filename: a.filename, mimeType: a.mimeType).id]
+                attachmentIds = [try await core.chat.upload(data: a.data, filename: a.filename, mimeType: a.mimeType,
+                                                            generation: g).id]
             }
             guard isCurrent else { return }
             let message: SnagMessage
@@ -254,11 +261,13 @@ public final class ConversationStore: ObservableObject {
             }
             guard isCurrent else { return }
             if let id = conversationId {
-                message = try await core.chat.send(id, body: p.body, attachmentIds: attachmentIds, clientId: p.id)
+                message = try await core.chat.send(id, body: p.body, attachmentIds: attachmentIds, clientId: p.id,
+                                                   generation: g)
             } else {
                 let core = self.core
                 let start = Task { @MainActor [weak self] () throws -> String in
-                    let created = try await core.chat.start(body: p.body, attachmentIds: attachmentIds, clientId: p.id)
+                    let created = try await core.chat.start(body: p.body, attachmentIds: attachmentIds, clientId: p.id,
+                                                            generation: g)
                     if let self, self.isCurrent {
                         self.conversationId = created.conversation.id
                         self.conversation = created.conversation
@@ -304,7 +313,9 @@ public final class ConversationStore: ObservableObject {
         if conversation?.unreadCount ?? 0 > 0 { conversation?.unreadCount = 0 }
     }
 
-    private func apply(_ e: SnagRealtimeEvent) {
+    /// Only events delivered for this thread's own identity are applied (see `MessengerStore.apply`).
+    private func apply(_ e: SnagRealtimeEvent, generation g: Int? = nil) {
+        if let g, g != generation { return }
         switch e {
         case .messageCreated(let m) where m.conversationId == conversationId:
             if !m.isFromUser { agentTyping = nil }

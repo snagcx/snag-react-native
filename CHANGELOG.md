@@ -1,3 +1,16 @@
+## 0.2.17 — 2026-12-31
+
+* Fixed a crash on iOS when the server answered `503 sdk_disabled` with a very large or malformed `Retry-After`,
+  and on Android a freeze on long messages with many `[` characters and unbounded image downloads.
+* A link written inside a chat message, an article or an in-app message body is tappable only when it is a web
+  address (or, on Android, a mail address). Other targets, including your app's own deep links, are shown as plain
+  text. Buttons on in-app messages open links as before.
+* A request made for one user is no longer sent as the next user when a logout or user switch happens while it
+  waits; late chat events, unread counts and in-app messages for the previous user are dropped.
+* Android: the bundled `cx.snag` packages can come only from this package's own folder, whatever other
+  repositories the app declares.
+* Snag iOS 0.2.14, Snag Android 0.2.12 (see their changelogs for the full list).
+
 ## 0.2.16 — 2026-12-31
 
 * Referrals: a `custom` reward is now reserved on Snag's servers before your `setCustomRewardHandler` handler

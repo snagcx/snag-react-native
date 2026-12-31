@@ -64,9 +64,12 @@ final class APIClient: @unchecked Sendable {
         identity.update { s in if s.generation == g, s.token == t { s.token = nil } }
     }
 
+    /// `generation`: the identity the caller made this request for. If a logout or user switch came since, the
+    /// request is not sent at all (`IdentityChanged`), so it can't go out with the next user's token.
     func send<T: Decodable>(_ method: String, _ path: String, body: (any Encodable)? = nil,
-                            authenticated: Bool = true, as: T.Type = T.self) async throws -> T {
-        let data = try await raw(method, path, body: body, authenticated: authenticated, retryAuth: authenticated)
+                            authenticated: Bool = true, generation: Int? = nil, as: T.Type = T.self) async throws -> T {
+        let data = try await raw(method, path, body: body, authenticated: authenticated, retryAuth: authenticated,
+                                 expected: generation)
         return try decode(data, path)
     }
 
@@ -101,7 +104,8 @@ final class APIClient: @unchecked Sendable {
     }
 
     /// Multipart upload (`file` field), e.g. chat attachments.
-    func upload<T: Decodable>(_ path: String, data: Data, filename: String, mimeType: String) async throws -> T {
+    func upload<T: Decodable>(_ path: String, data: Data, filename: String, mimeType: String,
+                              generation: Int? = nil) async throws -> T {
         let boundary = "snag-\(UUID().uuidString)"
         var body = Data()
         let safeName = filename.replacingOccurrences(of: "\"", with: "")
@@ -109,7 +113,8 @@ final class APIClient: @unchecked Sendable {
         body.append(data)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         let out = try await raw("POST", path, body: nil, authenticated: true, retryAuth: true,
-                                rawBody: (body, "multipart/form-data; boundary=\(boundary)"), timeout: 120)
+                                rawBody: (body, "multipart/form-data; boundary=\(boundary)"), timeout: 120,
+                                expected: generation)
         do { return try Self.decoder.decode(T.self, from: out) } catch { throw SnagError.decoding("\(path): \(error)") }
     }
 
@@ -124,9 +129,11 @@ final class APIClient: @unchecked Sendable {
 
     private func raw(_ method: String, _ path: String, body: (any Encodable)?, authenticated: Bool,
                      retryAuth: Bool, rawBody: (Data, String)? = nil, timeout: TimeInterval = 30,
-                     pinned: String? = nil, base: URL? = nil) async throws -> Data {
+                     pinned: String? = nil, base: URL? = nil, expected: Int? = nil) async throws -> Data {
         try gate.admit(path)
+        // One read: the token used is the one that belongs to the generation checked.
         let (generation, current) = identity.get()
+        if let expected, expected != generation { throw IdentityChanged() }
         let sent = pinned ?? current
         var req = URLRequest(url: try url(path, base: base))
         req.httpMethod = method

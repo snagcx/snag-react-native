@@ -152,30 +152,62 @@ final class DefaultAdsStore: AdsStore, @unchecked Sendable {
 }
 
 /// Sends the ad context, skipping a body identical to the last accepted one when that is less than 24 h old.
+/// Bodies go out one at a time, in the order they were reported, so the server ends up with the newest one: a
+/// "don't track" status reported while a full context is still on its way is sent after it, never overtaken by it.
 actor AdContextReporter {
     static let resendAfter: TimeInterval = 24 * 3600
+    /// Waits before a status-only body that failed is sent again. After the last one it waits for the next session
+    /// or tracking event, like any other body.
+    static let retryDelays: [TimeInterval] = [15, 60, 300, 900]
 
     private let store: AdsStore
     private let now: @Sendable () -> Date
     private let send: @Sendable (AdContext) async throws -> Void
-    private var inFlight: String?
+    private let pause: @Sendable (TimeInterval) async -> Void
+    private var sending = false
+    /// The newest body reported while another was being sent; it goes out next. Older ones it replaced are obsolete.
+    private var waiting: (context: AdContext, deviceId: String?)?
+    private var retry: Task<Void, Never>?
+    private var retries = 0
 
     init(store: AdsStore, now: @escaping @Sendable () -> Date = { Date() },
+         pause: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
          send: @escaping @Sendable (AdContext) async throws -> Void) {
-        self.store = store; self.now = now; self.send = send
+        self.store = store; self.now = now; self.pause = pause; self.send = send
     }
 
-    /// True when the body was sent and accepted.
+    /// True when the body was sent and accepted. False when it was skipped, failed, or is waiting for the body
+    /// being sent now.
     @discardableResult
     func report(_ context: AdContext, deviceId: String?) async -> Bool {
+        // A newer report replaces whatever was waiting to be tried again.
+        retry?.cancel()
+        retry = nil
+        retries = 0
+        return await submit(context, deviceId: deviceId)
+    }
+
+    private func submit(_ context: AdContext, deviceId: String?) async -> Bool {
+        if sending {
+            waiting = (context, deviceId)
+            return false
+        }
+        sending = true
+        defer { sending = false }
+        var accepted = await deliver(context, deviceId: deviceId)
+        while let next = waiting {
+            waiting = nil
+            accepted = await deliver(next.context, deviceId: next.deviceId)
+        }
+        return accepted
+    }
+
+    private func deliver(_ context: AdContext, deviceId: String?) async -> Bool {
         let key = context.dedupeKey(deviceId: deviceId)
-        if key == inFlight { return false }
         if key == store.lastContextKey, let at = store.lastContextAt, now().timeIntervalSince(at) < Self.resendAfter,
            now() >= at {
             return false
         }
-        inFlight = key
-        defer { if inFlight == key { inFlight = nil } }
         do {
             try await send(context)
             store.lastContextKey = key
@@ -183,7 +215,23 @@ actor AdContextReporter {
             return true
         } catch {
             SnagAdsLog.info("Couldn't send the ad context (\(error.localizedDescription)); will retry")
+            // The status-only body is what tells the server to stop forwarding this device: don't leave it to the
+            // next session. Not when a newer body is already waiting, which says what holds now.
+            if !context.isTracking, waiting == nil { scheduleRetry(context, deviceId: deviceId) }
             return false
+        }
+    }
+
+    private func scheduleRetry(_ context: AdContext, deviceId: String?) {
+        guard retries < Self.retryDelays.count else { return }
+        let delay = Self.retryDelays[retries]
+        retries += 1
+        let pause = self.pause
+        retry?.cancel()
+        retry = Task { [weak self] in
+            await pause(delay)
+            guard !Task.isCancelled else { return }
+            _ = await self?.submit(context, deviceId: deviceId)
         }
     }
 }

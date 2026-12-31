@@ -16,16 +16,22 @@ public enum SnagRealtimeEvent: Sendable {
 /// Fan-out of realtime events to any number of observers (messenger store, unread badge, in-app layer).
 final class RealtimeBus: @unchecked Sendable {
     typealias Handler = @Sendable (SnagRealtimeEvent) -> Void
-    private let handlers = Locked<[UUID: Handler]>([:])
+    /// Also gets the identity generation of the connection that delivered the event (nil for connection state).
+    /// An observer that applies the event later, on another thread, compares it with the generation current then.
+    typealias IdentifiedHandler = @Sendable (SnagRealtimeEvent, _ generation: Int?) -> Void
+    private let handlers = Locked<[UUID: IdentifiedHandler]>([:])
 
     @discardableResult
-    func subscribe(_ h: @escaping Handler) -> UUID {
+    func subscribe(_ h: @escaping Handler) -> UUID { subscribe(identified: { e, _ in h(e) }) }
+
+    @discardableResult
+    func subscribe(identified h: @escaping IdentifiedHandler) -> UUID {
         let id = UUID()
         handlers.update { $0[id] = h }
         return id
     }
     func unsubscribe(_ id: UUID) { handlers.update { $0[id] = nil } }
-    func emit(_ e: SnagRealtimeEvent) { handlers.get().values.forEach { $0(e) } }
+    func emit(_ e: SnagRealtimeEvent, generation: Int? = nil) { handlers.get().values.forEach { $0(e, generation) } }
 }
 
 private struct Frame: Decodable {
@@ -162,7 +168,7 @@ actor RealtimeClient {
             case .data(let d): data = d
             @unknown default: continue
             }
-            handle(data)
+            handle(data, generation: generation)
         }
     }
 
@@ -172,11 +178,12 @@ actor RealtimeClient {
         bus.emit(v ? .connected : .disconnected)
     }
 
-    func handle(_ data: Data) {
+    /// `generation`: the identity this frame's connection was opened for.
+    func handle(_ data: Data, generation: Int? = nil) {
         guard let frame = try? JSONDecoder().decode(Frame.self, from: data) else { return }
         if let event = Self.decode(type: frame.type, data: frame.data) {
             if case .connected = event { attempt = 0; setConnected(true); return }
-            bus.emit(event)
+            bus.emit(event, generation: generation)
         }
     }
 

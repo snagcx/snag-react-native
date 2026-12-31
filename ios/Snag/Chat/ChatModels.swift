@@ -40,7 +40,7 @@ public struct SnagAttachment: Codable, Identifiable, Equatable, Sendable {
     public let size: Int
     public let width: Int?
     public let height: Int?
-    /// Signed, expiring download URL.
+    /// Signed, expiring download URL. Nil when the server sent anything but a web (http or https) address.
     public let url: URL?
 
     public var isImage: Bool { contentType.hasPrefix("image/") }
@@ -48,6 +48,59 @@ public struct SnagAttachment: Codable, Identifiable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, filename, size, width, height, url
         case contentType = "content_type"
+    }
+}
+
+extension SnagAttachment {
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        filename = try c.decode(String.self, forKey: .filename)
+        contentType = try c.decode(String.self, forKey: .contentType)
+        size = try c.decode(Int.self, forKey: .size)
+        width = try c.decodeIfPresent(Int.self, forKey: .width)
+        height = try c.decodeIfPresent(Int.self, forKey: .height)
+        // The UI loads and opens this address: a web address only, never another app's scheme.
+        url = WebLink.url((try? c.decodeIfPresent(String.self, forKey: .url)) ?? nil)
+    }
+}
+
+/// Addresses that arrive in server content (attachments, avatars, links in message text) are fetched and opened by
+/// the SDK's UI, so only web addresses are let through: `tel:`, `itms-services:` or an app's own scheme never are.
+enum WebLink {
+    static func isAllowed(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return false }
+        return url.host?.isEmpty == false
+    }
+
+    static func url(_ string: String?) -> URL? {
+        guard let string, let url = URL(string: string), isAllowed(url) else { return nil }
+        return url
+    }
+
+    /// A message body as the UI shows it: inline Markdown, where a link stays tappable only if it is a web address
+    /// and its text doesn't name a different site than the one it opens.
+    static func markdown(_ body: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
+                                                              failurePolicy: .returnPartiallyParsedIfPossible)
+        guard var text = try? AttributedString(markdown: body, options: options) else { return AttributedString(body) }
+        let unsafe = text.runs.compactMap { run -> Range<AttributedString.Index>? in
+            guard let link = run.link else { return nil }
+            return isAllowed(link) && !disguises(String(text[run.range].characters), link) ? nil : run.range
+        }
+        for range in unsafe { text[range].link = nil }
+        return text
+    }
+
+    /// The link's text is itself a web address, for another host than the link opens.
+    private static func disguises(_ label: String, _ link: URL) -> Bool {
+        let shown = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let address = shown.hasPrefix("http://") || shown.hasPrefix("https://") ? shown
+            : (shown.hasPrefix("www.") ? "https://" + shown : nil)
+        guard let address else { return false }
+        guard let host = URL(string: address)?.host else { return true }
+        func bare(_ h: String) -> String { h.hasPrefix("www.") ? String(h.dropFirst(4)) : h }
+        return bare(host) != bare(link.host?.lowercased() ?? "")
     }
 }
 
@@ -68,7 +121,8 @@ public struct SnagMessage: Codable, Identifiable, Equatable, Sendable {
             type = Kind(rawValue: (try? c.decode(String.self, forKey: .type)) ?? "") ?? .system
             id = try c.decodeIfPresent(String.self, forKey: .id)
             name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
-            avatarUrl = try c.decodeIfPresent(String.self, forKey: .avatarUrl).flatMap { $0.isEmpty ? nil : $0 }
+            // Shown as soon as the message is: a web address or nothing.
+            avatarUrl = try c.decodeIfPresent(String.self, forKey: .avatarUrl).flatMap { WebLink.url($0) == nil ? nil : $0 }
         }
     }
 

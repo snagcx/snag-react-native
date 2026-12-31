@@ -227,7 +227,7 @@ struct InAppModal: View {
             VStack(spacing: 10) {
                 Text(message.title).font(.title3.weight(.bold)).multilineTextAlignment(.center)
                     .padding(.horizontal, message.imageURL == nil ? 24 : 0) // clear the close button
-                if !message.body.isEmpty { Text(.init(message.body)).font(.body).foregroundColor(.secondary).multilineTextAlignment(.center) }
+                if !message.body.isEmpty { Text(WebLink.markdown(message.body)).font(.body).foregroundColor(.secondary).multilineTextAlignment(.center) }
                 InAppButtons(buttons: message.buttons, close: close).padding(.top, 8)
             }
             .padding(20)
@@ -251,7 +251,7 @@ struct InAppCard: View {
             HeaderImage(url: message.imageURL, height: 130)
             VStack(alignment: .leading, spacing: 8) {
                 Text(message.title).font(.headline).padding(.trailing, message.imageURL == nil ? 36 : 0)
-                if !message.body.isEmpty { Text(.init(message.body)).font(.subheadline).foregroundColor(.secondary) }
+                if !message.body.isEmpty { Text(WebLink.markdown(message.body)).font(.subheadline).foregroundColor(.secondary) }
                 InAppButtons(buttons: message.buttons, close: close).padding(.top, 6)
             }
             .padding(18)
@@ -273,7 +273,7 @@ struct InAppFullscreen: View {
             VStack(spacing: 14) {
                 Spacer(minLength: 12)
                 Text(message.title).font(.largeTitle.weight(.bold)).multilineTextAlignment(.center)
-                if !message.body.isEmpty { Text(.init(message.body)).font(.body).foregroundColor(.secondary).multilineTextAlignment(.center) }
+                if !message.body.isEmpty { Text(WebLink.markdown(message.body)).font(.body).foregroundColor(.secondary).multilineTextAlignment(.center) }
                 Spacer()
                 InAppButtons(buttons: message.buttons, close: close)
             }

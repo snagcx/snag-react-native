@@ -19,7 +19,7 @@ import UserNotifications
 /// Every method is safe to call from any thread and returns immediately; network work happens in the background.
 /// Methods that report a result take an optional completion, called on the main queue.
 public enum Snag {
-    public static let sdkVersion = "0.2.13"
+    public static let sdkVersion = "0.2.14"
 
     private static let core = Locked<SnagCore?>(nil)
 
@@ -74,8 +74,10 @@ public enum Snag {
         // them at once: their flags, cached user and unread count go now, and events tracked from here on belong to
         // the new identity. The first identify after an anonymous session keeps the anonymous profile, which merges
         // into this user. The id and hash are saved before sending, so an offline login completes on the next
-        // session.
-        let switching = c.storage.userId.map { $0 != userId } ?? false
+        // session. A saved id the server refused is cleared while that user's session stays open, so the session's
+        // own user counts as well: identifying someone else is still a switch.
+        let signedIn = c.storage.userId ?? c.cachedUser.get()?.userId
+        let switching = signedIn.map { $0 != userId } ?? false
         let previousToken = switching ? c.retireIdentity() : nil
         if !switching { c.flags.invalidateFetches() }
         c.storage.userId = userId
@@ -88,7 +90,12 @@ public enum Snag {
                 Task { _ = try? await core.flags.refresh() } // a fresh fetch, for the identified user
             }
             if let previousToken { await core.detachPush(token: previousToken) }
-            let user = try await core.session.identify(userId: userId, userHash: userHash, traits: traits, generation: g)
+            let user: SnagUser
+            do { user = try await core.session.identify(userId: userId, userHash: userHash, traits: traits, generation: g) }
+            catch {
+                if switching, !(error is IdentityChanged) { core.pushOwed.set(true) }
+                throw error
+            }
             await core.realtime.stop() // reconnect as the identified user
             await core.startRealtimeIfForeground()
             if switching, let token = core.storage.pushToken { await core.registerPush(token) }
@@ -271,7 +278,7 @@ public enum Snag {
         Task {
             let result: Result<T, Error>
             do { result = .success(try await body(c)) } catch {
-                Log.warning(error.localizedDescription)
+                Log.warning("A Snag call failed:", error: error)
                 result = .failure(error)
             }
             await MainActor.run { completion?(result) }
@@ -517,15 +524,21 @@ final class SnagCore: @unchecked Sendable {
             await self.startRealtimeIfForeground()
         }
         // Keep the unread badge current from realtime traffic.
-        bus.subscribe { [weak self] e in
+        bus.subscribe(identified: { [weak self] e, g in
             guard let self else { return }
             switch e {
             case .conversationUpdated, .connected: Task { await self.refreshUnread() }
             case .inAppMessage(let raw):
-                if let m = SnagInAppMessage(raw) { Task { @MainActor in self.inApp.receive([m]) } }
+                // Sent to the user whose connection delivered it: after a logout or user switch it is not shown.
+                if let m = SnagInAppMessage(raw) {
+                    Task { @MainActor in
+                        if let g, g != self.api.generation { return }
+                        self.inApp.receive([m])
+                    }
+                }
             default: break
             }
-        }
+        })
         let interval = max(options.flushInterval.isFinite ? options.flushInterval : 30, 1)
         flushTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -580,7 +593,8 @@ final class SnagCore: @unchecked Sendable {
     func refreshUnread() async {
         guard unreadRefreshing.update({ v -> Bool in let was = v; v = true; return !was }) else { return }
         defer { unreadRefreshing.set(false) }
-        guard let list = try? await chat.conversations() else { return }
+        let g = api.generation
+        guard let list = try? await chat.conversations(), api.generation == g else { return }
         setUnread(list.reduce(0) { $0 + $1.unreadCount })
     }
 
@@ -644,7 +658,7 @@ final class SnagCore: @unchecked Sendable {
             let attribution = self.attribution
             Task.detached(priority: .utility) { await attribution.sendPending() }
         } catch {
-            Log.warning("Couldn't open a Snag session: \(error.localizedDescription). Will retry on the next call.")
+            Log.warning("Couldn't open a Snag session; will retry on the next call:", error: error)
         }
     }
 
@@ -652,7 +666,10 @@ final class SnagCore: @unchecked Sendable {
     func logout(previousToken: String?) async throws {
         if let previousToken { await detachPush(token: previousToken) }
         await queue.flush() // the old user's events go out with their own token
-        _ = try await session.openAfterReset()
+        do { _ = try await session.openAfterReset() } catch {
+            if !(error is IdentityChanged) { pushOwed.set(true) }
+            throw error
+        }
         lastOpen.set(Date())
         await realtime.stop()
         await startRealtimeIfForeground()
@@ -681,7 +698,8 @@ final class SnagCore: @unchecked Sendable {
             Log.info("Analytics switched off")
             let q = queue
             let owners = [storage.anonymousId] + storage.retiredIdentities.map { Optional($0.anonymousId) }
-            Task { for o in owners { await q.clear(owner: o) } }
+            // Signed-out users' tokens were kept only to send their events: with those gone, the tokens go too.
+            Task { for o in owners { await q.clear(owner: o) }; await q.discardWhileOff() }
         }
         SnagAdsBridge.emit(.analyticsChoiceChanged)
     }
@@ -716,7 +734,10 @@ final class SnagCore: @unchecked Sendable {
             flags.endUserChange()
             Task { _ = try? await flags.refresh() }
         }
-        _ = try await session.openAfterReset()
+        do { _ = try await session.openAfterReset() } catch {
+            if !(error is IdentityChanged) { pushOwed.set(true) }
+            throw error
+        }
         lastOpen.set(Date())
         await startRealtimeIfForeground()
         if let token = storage.pushToken { await registerPush(token) }
@@ -760,7 +781,7 @@ final class SnagCore: @unchecked Sendable {
                 await before?.value
                 let result: Result<T, Error>
                 do { result = .success(try await body(self)) } catch {
-                    Log.warning(error.localizedDescription)
+                    Log.warning("A Snag call failed:", error: error)
                     result = .failure(error)
                 }
                 await MainActor.run { completion?(result) }
@@ -784,16 +805,31 @@ final class SnagCore: @unchecked Sendable {
         let apns_sandbox: Bool
     }
 
-    func registerPush(_ hex: String) async {
+    /// Returns false when the token couldn't be registered.
+    @discardableResult
+    func registerPush(_ hex: String) async -> Bool {
         storage.pushToken = hex
         do {
             try await session.ready()
             try await api.sendVoid("PUT", "sdk/push-token",
                                    body: PushTokenBody(push_token: hex, apns_sandbox: options.apnsSandbox ?? PushEnvironment.isSandbox()))
             Log.info("Registered APNs token")
+            return true
         } catch {
-            Log.warning("Push token registration failed: \(error.localizedDescription)")
+            Log.warning("Push token registration failed:", error: error)
+            return false
         }
+    }
+
+    /// A logout or user switch that couldn't open its new session (offline) never registered the push token for
+    /// the new identity, so the server may still hold it for the previous user. It's registered when the next
+    /// session opens, whoever opens it, which moves it away from that user.
+    let pushOwed = Locked(false)
+
+    private func registerOwedPush() {
+        guard pushOwed.update({ v -> Bool in let was = v; v = false; return was }) else { return }
+        guard let token = storage.pushToken else { return }
+        Task { if !(await self.registerPush(token)) { self.pushOwed.set(true) } }
     }
 
     func reportOpened(deliveryId: String) async {
@@ -823,6 +859,8 @@ final class SnagCore: @unchecked Sendable {
         sessionOpened.set(true)
         SnagAdsBridge.emit(.sessionOpened)
         setUnread(r.unreadCount)
+        // Not the session logout or a user switch opens itself: that path registers the token as its next step.
+        if !afterReset { registerOwedPush() }
         // Launch, foreground re-open, identify and re-auth: link the user's App Store entitlements to them. Not the
         // anonymous session that logout (or a user switch) opens: re-linking would move the signed-in user's
         // subscription onto an anonymous profile and make them look churned. Transaction.updates still report, so

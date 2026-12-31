@@ -59,7 +59,8 @@ final class ServiceGate: @unchecked Sendable {
         guard status == 429 || status == 503 else { return }
         let wait = retryAfter.flatMap { Self.parseRetryAfter($0, now: now()) }
         if status == 503, errorCode == "sdk_disabled" {
-            let again = wait ?? Self.maxPause
+            // The header is the server's to set: bounded like the back-off below, so no value can overflow Int().
+            let again = min(wait ?? Self.maxPause, Self.maxPause)
             Log.warning("Snag was paused remotely; checking again in \(Int(again))s")
             setDormant(true)
             onDisabled?(again)
@@ -76,7 +77,8 @@ final class ServiceGate: @unchecked Sendable {
     /// `Retry-After` is either delay-seconds or an HTTP date (RFC 9110 §10.2.3).
     static func parseRetryAfter(_ value: String, now: Date) -> TimeInterval? {
         let v = value.trimmingCharacters(in: .whitespaces)
-        if let secs = TimeInterval(v) { return max(0, secs) }
+        // "nan" and "inf" parse as numbers too, and neither is a delay.
+        if let secs = TimeInterval(v) { return secs.isFinite ? max(0, secs) : nil }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "GMT")

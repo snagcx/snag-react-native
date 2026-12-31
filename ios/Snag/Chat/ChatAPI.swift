@@ -31,16 +31,22 @@ struct ChatAPI: Sendable {
         return try await api.send("GET", path)
     }
 
-    func start(body: String, attachmentIds: [String], clientId: String, subject: String? = nil) async throws -> CreatedConversation {
+    /// `generation` (here and in `send` and `upload`): the identity the message was written under. After a logout
+    /// or user switch the request is not sent, so one user's words never post under the next one's session.
+    func start(body: String, attachmentIds: [String], clientId: String, subject: String? = nil,
+               generation: Int? = nil) async throws -> CreatedConversation {
         try await session.ready()
         return try await api.send("POST", "sdk/conversations",
-                                  body: SendBody(body: body, attachment_ids: attachmentIds, client_id: clientId, subject: subject))
+                                  body: SendBody(body: body, attachment_ids: attachmentIds, client_id: clientId, subject: subject),
+                                  generation: generation)
     }
 
-    func send(_ conversationId: String, body: String, attachmentIds: [String], clientId: String) async throws -> SnagMessage {
+    func send(_ conversationId: String, body: String, attachmentIds: [String], clientId: String,
+              generation: Int? = nil) async throws -> SnagMessage {
         try await session.ready()
         return try await api.send("POST", "sdk/conversations/\(conversationId.pathSegment)/messages",
-                                  body: SendBody(body: body, attachment_ids: attachmentIds, client_id: clientId, subject: nil))
+                                  body: SendBody(body: body, attachment_ids: attachmentIds, client_id: clientId, subject: nil),
+                                  generation: generation)
     }
 
     func markRead(_ conversationId: String) async throws {
@@ -53,8 +59,9 @@ struct ChatAPI: Sendable {
         try await api.sendVoid("POST", "sdk/conversations/\(conversationId.pathSegment)/csat", body: CSATBody(rating: rating, comment: comment))
     }
 
-    func upload(data: Data, filename: String, mimeType: String) async throws -> SnagAttachment {
+    func upload(data: Data, filename: String, mimeType: String, generation: Int? = nil) async throws -> SnagAttachment {
         try await session.ready()
-        return try await api.upload("sdk/attachments", data: data, filename: filename, mimeType: mimeType)
+        return try await api.upload("sdk/attachments", data: data, filename: filename, mimeType: mimeType,
+                                    generation: generation)
     }
 }

@@ -235,7 +235,7 @@ public final class SnagReferrals: @unchecked Sendable {
                     let r = try await claim(code: code, source: .link)
                     Log.info("Invite link claimed: \(r.status)")
                 } catch {
-                    Log.warning("Couldn't claim invite code \(code): \(error.localizedDescription)")
+                    Log.warning("Couldn't claim invite code \(code):", error: error)
                 }
             }
         case .presentSheet:
@@ -300,7 +300,7 @@ public final class SnagReferrals: @unchecked Sendable {
                 let api = c.engagement
                 Task {
                     do { try await api.releaseReward(reward.id) }
-                    catch { Log.warning("Couldn't release reward \(reward.id): \(error.localizedDescription)") }
+                    catch { Log.warning("Couldn't release reward \(reward.id):", error: error) }
                 }
             }
         default:
@@ -311,7 +311,7 @@ public final class SnagReferrals: @unchecked Sendable {
             let api = c.engagement
             Task {
                 do { try await api.markReward(reward.id, "redeemed") }
-                catch { Log.warning("Couldn't report reward \(reward.id) as redeemed: \(error.localizedDescription)") }
+                catch { Log.warning("Couldn't report reward \(reward.id) as redeemed:", error: error) }
             }
         }
         return granted
@@ -396,7 +396,7 @@ extension SnagReferrals {
                 }
                 Self.presentShareSheet(message, from: presenter)
             } catch {
-                Log.warning("Couldn't load the referral link: \(error.localizedDescription)")
+                Log.warning("Couldn't load the referral link:", error: error)
             }
         }
     }
