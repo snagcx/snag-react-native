@@ -98,6 +98,11 @@ async function smoke() {
     return { enabled: info.enabled, code: info.code, url: info.url, rewards: info.rewards.length };
   });
   await step('referrals.handle(non-referral)', () => Snag.referrals.handle('https://example.com/'));
+  // A made-up Google Play token: use an app with no Google Play connection. On iOS nothing was bought, so this
+  // answers `no_transaction`.
+  await step('reportPurchase', () =>
+    Snag.reportPurchase({ productId: 'stillwater.premium.monthly', purchaseToken: `rn-e2e-${Date.now()}`, orderId: 'GPA.RN-E2E' }),
+  );
   await step('deleteUser', () => Snag.deleteUser());
   await step('logout', () => Snag.logout());
   await step('currentUser after logout', () => Snag.currentUser()?.anonymous);
