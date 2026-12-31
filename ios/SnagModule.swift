@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import StoreKit
 import SwiftUI
 import UIKit
 
@@ -334,6 +335,15 @@ public final class SnagModule: Module {
 
         AsyncFunction("syncPurchases") { () async throws in
             try await awaitNative { done in Snag.syncPurchases(completion: done) }
+        }
+
+        // The purchase token and order id are Google Play's; the App Store's latest transaction for the product is
+        // the purchase the app just made.
+        AsyncFunction("reportPurchase") { (productId: String, _: String?, _: String?) async throws in
+            guard let transaction = await StoreKit.Transaction.latest(for: productId) else {
+                throw SnagException(code: "no_transaction", message: "The App Store has no purchase of '\(productId)' on this device")
+            }
+            try await awaitNative { done in Snag.report(transaction: transaction, completion: done) }
         }
 
         // MARK: Referrals

@@ -152,6 +152,7 @@ export declare class SnagNativeModule extends NativeModule<NativeEvents> {
 
   redeemOffer(idOrKey: string): Promise<boolean>;
   syncPurchases(): Promise<void>;
+  reportPurchase(productId: string, purchaseToken: string | null, orderId: string | null): Promise<void>;
 
   referralInfo(): Promise<SnagReferralInfo>;
   claimReferral(code: string, source: SnagReferralClaimSource): Promise<SnagReferralClaimResult>;

@@ -864,6 +864,20 @@ const Snag = {
   },
 
   /**
+   * Reports a purchase your app just made with its own store code, so Snag links it to the current user right away
+   * instead of at the next session start. Call it once the purchase has completed (not while it is pending).
+   *
+   * - iOS: `productId` is enough; Snag reads the App Store's latest transaction for that product.
+   * - Android: also pass the Google Play `purchaseToken` (and `orderId` if you have it).
+   *
+   * Snag never finishes, acknowledges or consumes the purchase: your app does. Rejects if it couldn't be reported
+   * yet; the next sync tries again.
+   */
+  reportPurchase(purchase: { productId: string; purchaseToken?: string | null; orderId?: string | null }): Promise<void> {
+    return Native.reportPurchase(purchase.productId, purchase.purchaseToken ?? null, purchase.orderId ?? null);
+  },
+
+  /**
    * Buy offers through your own stack (RevenueCat, …) instead of Snag's store call. Return true when the purchase
    * completed; throwing counts as not purchased.
    */

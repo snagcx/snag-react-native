@@ -331,6 +331,10 @@ class SnagModule : Module() {
 
     AsyncFunction("syncPurchases") Coroutine { -> await<Unit> { Snag.syncPurchases(it) } }
 
+    AsyncFunction("reportPurchase") Coroutine { productId: String, purchaseToken: String?, orderId: String? ->
+      await<Unit> { Snag.reportPurchase(purchaseToken ?: "", productId, orderId, it) }
+    }
+
     // --- referrals --------------------------------------------------------------------------------------------
 
     AsyncFunction("referralInfo") Coroutine { -> coded { Snag.referrals.info() }.toJs() }

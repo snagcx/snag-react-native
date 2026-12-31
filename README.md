@@ -14,7 +14,7 @@ iOS 16.4+ (Expo's minimum) · Android 8.0+ (minSdk 26). Built and tested with Ex
 ## Install
 
 ```bash
-npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.14/snag-react-native-0.2.14.tgz
+npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.15/snag-react-native-0.2.15.tgz
 ```
 
 **Expo:** add the config plugin, then rebuild (`npx expo prebuild` or your next EAS build). It raises Android's
@@ -96,6 +96,20 @@ Snag.setPurchaseHandler(async (p) => {
   return await myStore.buy(p);
 });
 ```
+
+If your app sells with its own store code (react-native-iap, expo-iap, …), report each completed purchase so Snag
+links it to the current user right away instead of at the next session start:
+
+```ts
+await Snag.reportPurchase({
+  productId: purchase.productId,
+  purchaseToken: purchase.purchaseToken, // Android (Google Play); not needed on iOS
+  orderId: purchase.orderId,             // Android, optional
+});
+```
+
+On iOS Snag reads the App Store's latest transaction for the product. Snag never finishes, acknowledges or consumes
+a purchase: your app does. The call rejects if the purchase couldn't be reported yet; the next sync tries again.
 
 On Android, Snag's own Play Billing purchases need `com.android.billingclient:billing-ktx` in your app (RevenueCat
 and react-native-iap already include it).

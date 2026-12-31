@@ -1,3 +1,9 @@
+## 0.2.15 — 2026-12-31
+
+* New `Snag.reportPurchase({ productId, purchaseToken, orderId })`: report a purchase your app just made with its
+  own store code, so Snag links it to the current user right away instead of at the next session start. On iOS
+  the product id is enough; on Android pass the Google Play purchase token too.
+
 ## 0.2.14 — 2026-12-31
 
 * Fixed: a custom referral reward could be granted more than once. Tapping Redeem repeatedly in the referral sheet,

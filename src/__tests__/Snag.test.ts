@@ -23,6 +23,7 @@ const mockNative = {
   tutorialCompleted: jest.fn(),
   paywallClosed: jest.fn(),
   purchaseRestored: jest.fn(),
+  reportPurchase: jest.fn(async () => {}),
   setAttribution: jest.fn(),
   trackAdRevenue: jest.fn(),
   setPushToken: jest.fn(),
@@ -659,5 +660,22 @@ describe('feature flags and remote config', () => {
     subB.remove();
     emit('onFlagsChanged', { flags: {} });
     expect(b).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('reportPurchase', () => {
+  it('passes the product and the Google Play details through', async () => {
+    await Snag.reportPurchase({ productId: 'pro_annual', purchaseToken: 'tok_1', orderId: 'GPA.1' });
+    expect(mockNative.reportPurchase).toHaveBeenLastCalledWith('pro_annual', 'tok_1', 'GPA.1');
+  });
+
+  it('needs only the product on iOS', async () => {
+    await Snag.reportPurchase({ productId: 'pro_annual' });
+    expect(mockNative.reportPurchase).toHaveBeenLastCalledWith('pro_annual', null, null);
+  });
+
+  it('rejects when the purchase could not be reported', async () => {
+    mockNative.reportPurchase.mockRejectedValueOnce(new Error('network'));
+    await expect(Snag.reportPurchase({ productId: 'pro_annual', purchaseToken: 'tok_1' })).rejects.toThrow('network');
   });
 });
