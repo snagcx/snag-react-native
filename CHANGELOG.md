@@ -1,3 +1,9 @@
+## Unreleased
+
+* Fixed: a custom referral reward could be granted more than once. Tapping Redeem repeatedly in the referral sheet,
+  or calling `referrals.redeem()` again while the first call was running, ran your `setCustomRewardHandler`
+  handler each time. It now runs once per reward in an app run; a reward already granted is only reported again.
+
 ## 0.2.12 — 2026-12-30
 
 * Fixed: an event tracked just before `setAnalyticsEnabled(false)` could still be sent when a flush ran straight
