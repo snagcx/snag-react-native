@@ -63,8 +63,8 @@ function ensureHandlerListeners() {
   Native.addListener('onPurchaseRequested', ({ requestId, purchase }) => {
     void runPurchase(requestId, purchase);
   });
-  Native.addListener('onCustomRewardRequested', ({ reward }) => {
-    void runCustomRewardFromSheet(reward);
+  Native.addListener('onCustomRewardRequested', ({ requestId, reward }) => {
+    void runCustomReward(requestId, reward);
   });
 }
 
@@ -81,41 +81,24 @@ async function runPurchase(requestId: string, purchase: SnagOfferPurchase) {
   }
 }
 
-/** Custom rewards whose handler is running, and those it has granted in this app run, by reward id. */
-const customRewardsInFlight = new Set<string>();
-const customRewardsGranted = new Set<string>();
+/** What the handler threw for a reward, kept until the `redeem()` call that started it reports it. */
+const customRewardErrors = new Map<string, unknown>();
 
 /**
- * Runs the app's handler for a custom reward at most once: a second Redeem tap or `redeem()` call while it runs
- * does nothing, and a reward it already granted is only reported again (the first report may not have reached
- * Snag), never granted twice. Resolves true when the reward is granted and reported.
+ * The native SDK asks for a custom reward to be granted (Redeem in the referral sheet, or `referrals.redeem()`).
+ * It has already reserved the reward on Snag's servers, so this runs once per reward however often Redeem is
+ * tapped; the answer goes back to it, and it reports the reward redeemed or gives the reservation up.
  */
-async function grantCustomReward(reward: SnagReferralReward, handler: CustomRewardHandler): Promise<boolean> {
-  if (customRewardsGranted.has(reward.id)) return Native.redeemReferralReward(reward, true);
-  if (customRewardsInFlight.has(reward.id)) return false;
-  customRewardsInFlight.add(reward.id);
-  try {
-    if ((await handler(reward)) !== true) return false;
-    customRewardsGranted.add(reward.id);
-  } finally {
-    customRewardsInFlight.delete(reward.id);
-  }
-  return Native.redeemReferralReward(reward, true);
-}
-
-/**
- * Redeem on a custom reward in the native referral sheet. The native SDK needed an answer at once and got "not
- * granted"; this runs the JS handler and, if it grants the reward, redeems it again so Snag reports it redeemed.
- * The sheet can ask again for the same reward (its button stays enabled until it reloads): see grantCustomReward.
- */
-async function runCustomRewardFromSheet(reward: SnagReferralReward) {
+async function runCustomReward(requestId: string, reward: SnagReferralReward) {
   const handler = handlers.customReward;
-  if (!handler) return;
+  let granted = false;
   try {
-    await grantCustomReward(reward, handler);
+    granted = handler ? (await handler(reward)) === true : false;
   } catch (e) {
+    customRewardErrors.set(reward.id, e);
     log(e);
   }
+  Native.resolveCustomReward(requestId, granted);
 }
 
 function snagError(code: string, message: string): SnagError {
@@ -365,14 +348,21 @@ const referrals = {
    */
   async redeem(rewardOrId: SnagReferralReward | string): Promise<boolean> {
     const reward = await referralReward(rewardOrId);
-    if (reward.kind !== 'custom') return Native.redeemReferralReward(reward, false);
+    if (reward.kind !== 'custom') return Native.redeemReferralReward(reward);
     if (reward.status !== 'ready' && reward.status !== 'delivered') return false;
-    const handler = handlers.customReward;
-    if (!handler) {
+    if (!handlers.customReward) {
       log('A custom referral reward needs Snag.referrals.setCustomRewardHandler');
       return false;
     }
-    return grantCustomReward(reward, handler);
+    // The native SDK reserves the reward on Snag's servers, then asks the handler (runCustomReward).
+    customRewardErrors.delete(reward.id);
+    const granted = await Native.redeemReferralReward(reward);
+    if (!granted && customRewardErrors.has(reward.id)) {
+      const error = customRewardErrors.get(reward.id);
+      customRewardErrors.delete(reward.id);
+      throw error;
+    }
+    return granted;
   },
 
   /** Reports that the user saw a reward (`ready` → `delivered`). The native sheet does this itself. Never throws. */
@@ -394,9 +384,10 @@ const referrals = {
    * sheet, the reward is reported once your handler resolves true, but the open sheet still shows Redeem until it
    * reloads; throwing there counts as not granted.
    *
-   * Snag calls your handler once per reward in an app run, however often Redeem is tapped. The reward is reported
-   * redeemed after your handler grants it, so if the app closes in between it can be offered again on the next
-   * launch: make the grant safe to repeat by keying it on `reward.id`.
+   * Snag reserves the reward on its servers before calling your handler, so it runs once per reward however often
+   * Redeem is tapped and on however many devices. The reward is reported redeemed after your handler grants it, so
+   * if the app closes in between it can be offered again a couple of minutes later: make the grant safe to repeat
+   * by keying it on `reward.id`.
    */
   setCustomRewardHandler(handler: CustomRewardHandler | null): void {
     handlers.customReward = handler;

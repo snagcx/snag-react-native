@@ -14,7 +14,7 @@ iOS 16.4+ (Expo's minimum) · Android 8.0+ (minSdk 26). Built and tested with Ex
 ## Install
 
 ```bash
-npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.15/snag-react-native-0.2.15.tgz
+npm install https://github.com/snagcx/snag-react-native/releases/download/0.2.16/snag-react-native-0.2.16.tgz
 ```
 
 **Expo:** add the config plugin, then rebuild (`npx expo prebuild` or your next EAS build). It raises Android's
@@ -155,9 +155,11 @@ Snag.referrals.setCustomRewardHandler(async (reward) => {
 });
 ```
 
-The native SDKs need an answer to a custom reward right away, which JavaScript can't give. When the user taps Redeem
-in the native sheet, Snag calls your handler and reports the reward as redeemed once it resolves true, but the open
-sheet keeps showing Redeem until it's reopened. `Snag.referrals.redeem()` waits for your handler as usual.
+A custom reward is reserved on Snag's servers before your handler runs, so it is granted once however often Redeem
+is tapped (in the native sheet or through `Snag.referrals.redeem()`) and on however many of the user's devices. If
+your handler resolves false or throws, the reservation is given back and the user can try again. If the app is
+killed in the middle of a grant the reward can be tried again about two minutes later, so key what you grant on
+`reward.id`.
 
 **iOS:** the App Store doesn't pass the invite on to a fresh install, so iOS invitees type the code into the sheet's
 "Have an invite code?" field. For people who already have the app, set the program's iOS open URL in the dashboard

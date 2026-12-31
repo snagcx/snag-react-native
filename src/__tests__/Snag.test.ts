@@ -38,7 +38,8 @@ const mockNative = {
   handleReferralUrl: jest.fn((url: string) => url.includes('snag_ref=')),
   shareReferral: jest.fn(async () => {}),
   presentReferralSheet: jest.fn(async () => {}),
-  redeemReferralReward: jest.fn(async () => true),
+  redeemReferralReward: jest.fn(async (_reward: unknown) => true),
+  resolveCustomReward: jest.fn((_requestId: string, _granted: boolean) => {}),
   markReferralRewardShown: jest.fn(),
   unreadCount: jest.fn(() => 3),
   flag: jest.fn((_key: string, d: boolean) => d),
@@ -483,58 +484,73 @@ describe('referrals', () => {
   it('redeems non-custom rewards natively', async () => {
     const offer = { ...reward, kind: 'offer_code', redeemUrl: 'https://apps.apple.com/redeem?code=X' };
     await expect(Snag.referrals.redeem(offer)).resolves.toBe(true);
-    expect(mockNative.redeemReferralReward).toHaveBeenCalledWith(offer, false);
+    expect(mockNative.redeemReferralReward).toHaveBeenCalledWith(offer);
   });
 
-  it('runs the custom handler in JS, then reports the grant', async () => {
+  /**
+   * The native SDK: reserves the reward, asks JS to grant it, and resolves with JS's answer. (Other tests load
+   * fresh copies of the module, whose listeners have no handler and answer false at once; the last answer is ours.)
+   */
+  const nativeAsksJs = (requestId: string) =>
+    mockNative.redeemReferralReward.mockImplementationOnce(async (r: unknown) => {
+      emit('onCustomRewardRequested', { requestId, reward: r });
+      await flushPromises();
+      const answers = mockNative.resolveCustomReward.mock.calls.filter(([id]) => id === requestId);
+      return answers[answers.length - 1]?.[1] === true;
+    });
+
+  it('lets the native SDK reserve a custom reward, then answers it from the JS handler', async () => {
     const handler = jest.fn(async () => true);
     Snag.referrals.setCustomRewardHandler(handler);
     expect(mockNative.setHandlers).toHaveBeenLastCalledWith(false, false, false, false, true);
+    nativeAsksJs('req_1');
     await expect(Snag.referrals.redeem(reward)).resolves.toBe(true);
+    expect(mockNative.redeemReferralReward).toHaveBeenCalledWith(reward);
+    expect(handler).toHaveBeenCalledTimes(1);
     expect(handler).toHaveBeenCalledWith(reward);
-    expect(mockNative.redeemReferralReward).toHaveBeenCalledWith(reward, true);
+    expect(mockNative.resolveCustomReward).toHaveBeenCalledWith('req_1', true);
   });
 
-  it('does not report a custom reward the handler declined, or one without a handler', async () => {
-    const declined = { ...reward, id: 'rwd_declined' };
-    await expect(Snag.referrals.redeem(declined)).resolves.toBe(false);
-    Snag.referrals.setCustomRewardHandler(() => false);
-    await expect(Snag.referrals.redeem(declined)).resolves.toBe(false);
-    await expect(Snag.referrals.redeem({ ...declined, status: 'waiting_for_code' })).resolves.toBe(false);
+  it('does not run the handler when the native SDK could not reserve the reward', async () => {
+    const handler = jest.fn(async () => true);
+    Snag.referrals.setCustomRewardHandler(handler);
+    // Already redeemed, or being granted by another tap or device: native answers false without asking JS.
+    mockNative.redeemReferralReward.mockResolvedValueOnce(false);
+    await expect(Snag.referrals.redeem(reward)).resolves.toBe(false);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a custom reward without a handler, or one that is not ready', async () => {
+    await expect(Snag.referrals.redeem(reward)).resolves.toBe(false);
+    Snag.referrals.setCustomRewardHandler(() => true);
+    await expect(Snag.referrals.redeem({ ...reward, status: 'waiting_for_code' })).resolves.toBe(false);
     expect(mockNative.redeemReferralReward).not.toHaveBeenCalled();
   });
 
-  it('grants a custom reward once, however often Redeem is tapped or redeem() is called', async () => {
-    const once = { ...reward, id: 'rwd_once' };
-    let finish: (granted: boolean) => void = () => {};
-    const handler = jest.fn(() => new Promise<boolean>((r) => (finish = r)));
-    Snag.referrals.setCustomRewardHandler(handler);
-    // Three taps in the sheet and a redeem() call while the first grant is still running.
-    emit('onCustomRewardRequested', { reward: once });
-    emit('onCustomRewardRequested', { reward: once });
-    emit('onCustomRewardRequested', { reward: once });
-    await expect(Snag.referrals.redeem(once)).resolves.toBe(false);
-    expect(handler).toHaveBeenCalledTimes(1);
-    finish(true);
-    await flushPromises();
-    expect(mockNative.redeemReferralReward).toHaveBeenCalledTimes(1);
-    // Afterwards the reward is only reported again, never granted again.
-    emit('onCustomRewardRequested', { reward: once });
-    await expect(Snag.referrals.redeem(once)).resolves.toBe(true);
-    await flushPromises();
-    expect(handler).toHaveBeenCalledTimes(1);
-    expect(mockNative.redeemReferralReward).toHaveBeenCalledTimes(3);
-  });
-
-  it('lets a declined or failed custom reward be tried again', async () => {
-    const retry = { ...reward, id: 'rwd_retry' };
+  it('answers "not granted" when the handler declines, and rejects when it throws', async () => {
     const handler = jest.fn<Promise<boolean>, []>().mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(true);
     Snag.referrals.setCustomRewardHandler(handler);
-    await expect(Snag.referrals.redeem(retry)).resolves.toBe(false);
-    await expect(Snag.referrals.redeem(retry)).rejects.toThrow('offline');
-    await expect(Snag.referrals.redeem(retry)).resolves.toBe(true);
-    expect(handler).toHaveBeenCalledTimes(3);
-    expect(mockNative.redeemReferralReward).toHaveBeenCalledTimes(1);
+    nativeAsksJs('req_a');
+    await expect(Snag.referrals.redeem(reward)).resolves.toBe(false);
+    expect(mockNative.resolveCustomReward).toHaveBeenLastCalledWith('req_a', false);
+    nativeAsksJs('req_b');
+    await expect(Snag.referrals.redeem(reward)).rejects.toThrow('offline');
+    expect(mockNative.resolveCustomReward).toHaveBeenLastCalledWith('req_b', false);
+    nativeAsksJs('req_c');
+    await expect(Snag.referrals.redeem(reward)).resolves.toBe(true);
+    expect(mockNative.resolveCustomReward).toHaveBeenLastCalledWith('req_c', true);
+  });
+
+  it('answers the native referral sheet, with or without a handler', async () => {
+    const fromSheet = { ...reward, id: 'rwd_sheet' };
+    Snag.referrals.setCustomRewardHandler(async (r) => r.value === 'coins:100');
+    emit('onCustomRewardRequested', { requestId: 'req_s1', reward: fromSheet });
+    await flushPromises();
+    expect(mockNative.resolveCustomReward).toHaveBeenLastCalledWith('req_s1', true);
+    Snag.referrals.setCustomRewardHandler(null);
+    emit('onCustomRewardRequested', { requestId: 'req_s2', reward: fromSheet });
+    await flushPromises();
+    expect(mockNative.resolveCustomReward).toHaveBeenLastCalledWith('req_s2', false);
   });
 
   it('looks rewards up by id', async () => {
@@ -549,14 +565,6 @@ describe('referrals', () => {
     Snag.referrals.markShown(reward);
     await flushPromises();
     expect(mockNative.markReferralRewardShown).toHaveBeenCalledWith(reward);
-  });
-
-  it('grants custom rewards the native sheet asks about', async () => {
-    const fromSheet = { ...reward, id: 'rwd_sheet' };
-    Snag.referrals.setCustomRewardHandler(async (r) => r.value === 'coins:100');
-    emit('onCustomRewardRequested', { reward: fromSheet });
-    await flushPromises();
-    expect(mockNative.redeemReferralReward).toHaveBeenCalledWith(fromSheet, true);
   });
 
   it('share and presentSheet are fire-and-forget', async () => {

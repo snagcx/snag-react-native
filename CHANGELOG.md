@@ -1,3 +1,14 @@
+## 0.2.16 — 2026-12-31
+
+* Referrals: a `custom` reward is now reserved on Snag's servers before your `setCustomRewardHandler` handler
+  runs, so it is granted once however often Redeem is tapped and on however many of the user's devices. If the
+  handler returns false or throws, the reservation is given back and the user can try again. If the app is killed
+  mid-grant the reward can be tried again about two minutes later, so keep keying what you grant on `reward.id`.
+* Android: a tap on a push Snag sent is now verified with a signature, so pushes Android showed itself while the
+  app was in the background open their link and claim referral codes as before 0.2.14. Nothing to change in your
+  app.
+* Snag iOS 0.2.13, Snag Android 0.2.11.
+
 ## 0.2.15 — 2026-12-31
 
 * New `Snag.reportPurchase({ productId, purchaseToken, orderId })`: report a purchase your app just made with its

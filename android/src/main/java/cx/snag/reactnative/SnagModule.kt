@@ -58,8 +58,8 @@ class SnagModule : Module() {
   /** Purchases the native SDK asked JS to make, waiting for `resolvePurchase`. */
   private val pendingPurchases = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
 
-  /** Custom referral rewards JS already granted; the native `onCustomReward` answers true for these. */
-  private val referralGrants: MutableSet<String> = ConcurrentHashMap.newKeySet()
+  /** Custom referral rewards the native SDK asked JS to grant, waiting for `resolveCustomReward`. */
+  private val pendingRewards = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
 
   /** The native flags listener, registered while JS listens to `onFlagsChanged`. */
   private var flagsListener: Closeable? = null
@@ -82,7 +82,8 @@ class SnagModule : Module() {
       Snag.onUserChange = null
       Snag.onUnreadCountChange = null
       setHandlers(deepLink = false, paywall = false, notificationOpened = false, purchase = false, customReward = false)
-      referralGrants.clear()
+      pendingRewards.values.forEach { it.complete(false) }
+      pendingRewards.clear()
       pendingPurchases.values.forEach { it.complete(false) }
       pendingPurchases.clear()
       flagsListener?.close()
@@ -356,16 +357,12 @@ class SnagModule : Module() {
       Snag.referrals.presentSheet(appContext.currentActivity)
     }.runOnQueue(Queues.MAIN)
 
-    // `granted`: JS already ran the custom-reward handler and it returned true, so the native `onCustomReward`
-    // answers true for this reward and the SDK reports it redeemed.
-    AsyncFunction("redeemReferralReward") Coroutine { reward: Map<String, Any?>, granted: Boolean ->
-      val r = referralRewardFromJs(reward)
-      if (granted) referralGrants.add(r.id)
-      try {
-        coded { Snag.referrals.redeem(r, appContext.currentActivity) }
-      } finally {
-        if (granted) referralGrants.remove(r.id)
-      }
+    AsyncFunction("redeemReferralReward") Coroutine { reward: Map<String, Any?> ->
+      coded { Snag.referrals.redeem(referralRewardFromJs(reward), appContext.currentActivity) }
+    }
+
+    Function("resolveCustomReward") { requestId: String, granted: Boolean ->
+      pendingRewards.remove(requestId)?.complete(granted)
     }
 
     Function("markReferralRewardShown") { reward: Map<String, Any?> ->
@@ -388,13 +385,21 @@ class SnagModule : Module() {
     Snag.onNotificationOpened =
       if (notificationOpened) { n -> sendEvent("onNotificationOpened", n.toJs()) } else null
     Snag.purchaseHandler = if (purchase) { p -> askJsToPurchase(p) } else null
-    // The native SDK wants an answer right away, and JS can't give one: rewards JS already granted (see
-    // redeemReferralReward) answer true; others (Redeem in the native sheet) go to JS and answer false. JS then runs
-    // the handler and, if it grants the reward, redeems it again with `granted`.
-    Snag.referrals.onCustomReward = if (customReward) { r ->
-      if (r.id in referralGrants) true
-      else { sendEvent("onCustomRewardRequested", mapOf("reward" to r.toJs())); false }
-    } else null
+    // The native SDK reserves the reward on Snag's servers, then waits here for the JS handler's answer.
+    Snag.referrals.onCustomReward = null
+    Snag.referrals.onCustomRewardAsync = if (customReward) { r -> askJsToGrant(r) } else null
+  }
+
+  private suspend fun askJsToGrant(r: SnagReferralReward): Boolean {
+    val id = UUID.randomUUID().toString()
+    val waiting = CompletableDeferred<Boolean>()
+    pendingRewards[id] = waiting
+    try {
+      sendEvent("onCustomRewardRequested", mapOf("requestId" to id, "reward" to r.toJs()))
+      return waiting.await()
+    } finally {
+      pendingRewards.remove(id)
+    }
   }
 
   private suspend fun askJsToPurchase(p: SnagOfferPurchase): Boolean {

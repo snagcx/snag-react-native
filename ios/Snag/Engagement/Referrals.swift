@@ -175,14 +175,26 @@ extension Snag {
 /// ```
 public final class SnagReferrals: @unchecked Sendable {
     private let customRewardBox = Locked<(@MainActor @Sendable (SnagReferralReward) -> Bool)?>(nil)
+    private let customRewardAsyncBox = Locked<(@MainActor @Sendable (SnagReferralReward) async -> Bool)?>(nil)
 
     init() {}
 
     /// Grants `custom` rewards (the value you set in the dashboard is in `reward.value`). Return true when granted;
     /// Snag then reports the reward as redeemed.
+    ///
+    /// Snag reserves the reward on its servers before calling this, so it runs once per reward however often Redeem
+    /// is tapped and on however many devices. If your app is killed mid-grant the reward can be tried again a couple
+    /// of minutes later, so key what you grant on `reward.id`.
     public var onCustomReward: (@MainActor @Sendable (SnagReferralReward) -> Bool)? {
         get { customRewardBox.get() }
         set { customRewardBox.set(newValue) }
+    }
+
+    /// ``onCustomReward`` for a grant that has to wait on something (your server, usually). Used instead of
+    /// ``onCustomReward`` when both are set.
+    public var onCustomRewardAsync: (@MainActor @Sendable (SnagReferralReward) async -> Bool)? {
+        get { customRewardAsyncBox.get() }
+        set { customRewardAsyncBox.set(newValue) }
     }
 
     /// The user's link, counts and rewards. Snag creates the user's code the first time this is called while the
@@ -271,11 +283,26 @@ public final class SnagReferrals: @unchecked Sendable {
             let offer = try await c.engagement.offer(id)
             granted = try await c.redeem(offer, appAccountToken: nil)
         case "custom":
-            guard let handler = onCustomReward else {
+            let waiting = onCustomRewardAsync
+            let immediate = onCustomReward
+            guard waiting != nil || immediate != nil else {
                 Log.warning("A custom referral reward arrived, but Snag.referrals.onCustomReward isn't set")
                 return false
             }
-            granted = handler(reward)
+            // Reserved on the server first: a second tap, call or device gets "not yours" and grants nothing.
+            let claim = try await c.engagement.claimReward(reward.id)
+            guard claim.claimed else {
+                Log.info("Reward \(reward.id) is \(claim.status == "redeemed" ? "already redeemed" : "being granted elsewhere"); nothing to redeem")
+                return false
+            }
+            if let waiting { granted = await waiting(reward) } else { granted = immediate?(reward) ?? false }
+            if !granted {
+                let api = c.engagement
+                Task {
+                    do { try await api.releaseReward(reward.id) }
+                    catch { Log.warning("Couldn't release reward \(reward.id): \(error.localizedDescription)") }
+                }
+            }
         default:
             Log.warning("Unknown referral reward kind '\(reward.kind)'; update the Snag SDK")
             return false
@@ -392,6 +419,18 @@ extension SnagReferrals {
 
 private struct ReferralClaimBody: Encodable { let code: String; let source: String }
 
+struct RewardClaim: Decodable, Sendable {
+    let claimed: Bool
+    let status: String
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        claimed = (try? c.decode(Bool.self, forKey: .claimed)) ?? false
+        status = (try? c.decode(String.self, forKey: .status)) ?? ""
+    }
+    private enum CodingKeys: String, CodingKey { case claimed, status }
+}
+
 extension EngagementAPI {
     func referralInfo() async throws -> SnagReferralInfo {
         try await session.ready()
@@ -401,6 +440,18 @@ extension EngagementAPI {
     func claimReferral(code: String, source: SnagReferralClaimSource) async throws -> SnagReferralClaimResult {
         try await session.ready()
         return try await api.send("POST", "sdk/referrals/claim", body: ReferralClaimBody(code: code, source: source.rawValue))
+    }
+
+    /// Reserves a reward for one grant (`claimed` is true for one caller only). Held until it is marked redeemed,
+    /// released, or two minutes pass.
+    func claimReward(_ id: String) async throws -> RewardClaim {
+        try await session.ready()
+        return try await api.send("POST", "sdk/referrals/rewards/\(id.pathSegment)/claim")
+    }
+
+    func releaseReward(_ id: String) async throws {
+        try await session.ready()
+        try await api.sendVoid("POST", "sdk/referrals/rewards/\(id.pathSegment)/release")
     }
 
     /// `status`: `delivered` or `redeemed`.

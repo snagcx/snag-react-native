@@ -7,7 +7,7 @@ import UIKit
 /// `ios/Snag/` and `scripts/sync-native.sh`), so its types are used here without an import.
 public final class SnagModule: Module {
     private let purchases = PendingPurchases()
-    private let referralGrants = ReferralGrants()
+    private let rewards = PendingRewards()
     private var handlers = (deepLink: false, paywall: false, notificationOpened: false, purchase: false,
                             customReward: false)
     /// The native flags listener, registered while JS listens to `onFlagsChanged`.
@@ -21,6 +21,7 @@ public final class SnagModule: Module {
 
         OnDestroy {
             purchases.cancelAll()
+            rewards.cancelAll()
             flagsListener?.cancel()
             flagsListener = nil
         }
@@ -375,14 +376,13 @@ public final class SnagModule: Module {
             MainActor.assumeIsolated { Snag.referrals.presentSheet() }
         }.runOnQueue(.main)
 
-        /// `granted`: JS already ran the custom-reward handler and it returned true, so the native `onCustomReward`
-        /// answers true for this reward and the SDK reports it redeemed.
-        AsyncFunction("redeemReferralReward") { (reward: [String: Any], granted: Bool) async throws -> Bool in
+        AsyncFunction("redeemReferralReward") { (reward: [String: Any]) async throws -> Bool in
             let r = try SnagReferralReward.fromJS(reward)
-            let grants = self.referralGrants
-            if granted { grants.insert(r.id) }
-            defer { if granted { grants.remove(r.id) } }
             do { return try await Snag.referrals.redeem(r) } catch { throw snagException(error) }
+        }
+
+        Function("resolveCustomReward") { (requestId: String, granted: Bool) in
+            self.rewards.resolve(requestId, granted: granted)
         }
 
         Function("markReferralRewardShown") { (reward: [String: Any]) throws in
@@ -425,17 +425,17 @@ public final class SnagModule: Module {
             Snag.purchaseHandler = nil
         }
         if handlers.customReward {
-            // The native SDK wants an answer right away, and JS can't give one: rewards JS already granted (see
-            // redeemReferralReward) answer true; others (Redeem in the native sheet) go to JS and answer false. JS
-            // then runs the handler and, if it grants the reward, redeems it again with `granted`.
-            let grants = referralGrants
-            Snag.referrals.onCustomReward = { [weak self] reward in
-                if grants.contains(reward.id) { return true }
-                self?.sendEvent("onCustomRewardRequested", ["reward": reward.js])
-                return false
+            // The native SDK reserves the reward on Snag's servers, then waits here for the JS handler's answer.
+            Snag.referrals.onCustomReward = nil
+            Snag.referrals.onCustomRewardAsync = { [weak self] reward in
+                guard let self else { return false }
+                return await self.rewards.ask { id in
+                    self.sendEvent("onCustomRewardRequested", ["requestId": id, "reward": reward.js])
+                }
             }
         } else {
             Snag.referrals.onCustomReward = nil
+            Snag.referrals.onCustomRewardAsync = nil
         }
     }
 
@@ -500,13 +500,30 @@ extension Bundle {
 
 // MARK: - Referral rewards JS granted
 
-private final class ReferralGrants: @unchecked Sendable {
+/// Custom referral rewards the native SDK asked JS to grant, waiting for `resolveCustomReward`.
+private final class PendingRewards: @unchecked Sendable {
     private let lock = NSLock()
-    private var ids: Set<String> = []
+    private var waiting: [String: CheckedContinuation<Bool, Never>] = [:]
 
-    func insert(_ id: String) { lock.withLock { _ = ids.insert(id) } }
-    func remove(_ id: String) { lock.withLock { _ = ids.remove(id) } }
-    func contains(_ id: String) -> Bool { lock.withLock { ids.contains(id) } }
+    func ask(send: @escaping (String) -> Void) async -> Bool {
+        let id = UUID().uuidString
+        return await withCheckedContinuation { cont in
+            lock.withLock { waiting[id] = cont }
+            send(id)
+        }
+    }
+
+    func resolve(_ id: String, granted: Bool) {
+        lock.withLock { waiting.removeValue(forKey: id) }?.resume(returning: granted)
+    }
+
+    func cancelAll() {
+        let all = lock.withLock { () -> [CheckedContinuation<Bool, Never>] in
+            defer { waiting.removeAll() }
+            return Array(waiting.values)
+        }
+        all.forEach { $0.resume(returning: false) }
+    }
 }
 
 // MARK: - Errors

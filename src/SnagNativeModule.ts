@@ -54,7 +54,7 @@ export type NativeEvents = {
   onDeepLink(event: { url: string }): void;
   onPaywallRequested(event: { placement: string | null }): void;
   onPurchaseRequested(event: { requestId: string; purchase: SnagOfferPurchase }): void;
-  onCustomRewardRequested(event: { reward: SnagReferralReward }): void;
+  onCustomRewardRequested(event: { requestId: string; reward: SnagReferralReward }): void;
   onFlagsChanged(event: { flags: Record<string, unknown> }): void;
 };
 
@@ -160,7 +160,8 @@ export declare class SnagNativeModule extends NativeModule<NativeEvents> {
   shareReferral(): Promise<void>;
   presentReferralSheet(): Promise<void>;
   /** `granted`: JS's custom-reward handler already granted it (custom rewards only). */
-  redeemReferralReward(reward: SnagReferralReward, granted: boolean): Promise<boolean>;
+  redeemReferralReward(reward: SnagReferralReward): Promise<boolean>;
+  resolveCustomReward(requestId: string, granted: boolean): void;
   markReferralRewardShown(reward: SnagReferralReward): void;
 }
 
